@@ -7,10 +7,15 @@
   <title>JIVE — Multi-Vendor Marketplace</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./style.css" />
-  <script>
-    document.write('<scr' + 'ipt src="https://' + 'cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></scr' + 'ipt>');
-    document.write('<scr' + 'ipt src="https://' + 'js.paystack.co/v1/inline.js"></scr' + 'ipt>');
-  </script>
+    <script>
+    ["cdn.jsdelivr.net/npm/@supabase/supabase-js@2", "js.paystack.co/v1/inline.js"].forEach(u => {
+      const s = document.createElement("script");
+      s.src = "https://" + u;
+      s.async = false;
+      document.head.appendChild(s);
+    });
+    </script>
+  
 </head>
 <body>
 
@@ -29,7 +34,7 @@
       <div class="brand-title">JIVE</div>
       <div id="userRoleBadge" class="role-badge">Guest</div>
     </div>
-    <input type="search" id="searchInput" class="search-bar" placeholder="Search phones, fashion, sneakers, electronics..." />
+    <input type="search" id="searchInput" class="search-bar" placeholder="Search phones, jerseys, fashion, electronics..." />
   </header>
 
   <!-- VIEW 1: HOME / MARKETPLACE -->
@@ -90,7 +95,6 @@
     <div class="section-title"><span>My Orders</span></div>
     <div id="buyerOrdersList"></div>
   </section>
-
   <!-- VIEW 4: SELLER STUDIO -->
   <section id="view-seller" class="view">
     <div id="sellerSetupBox" class="card-box" style="display:none;">
@@ -132,7 +136,7 @@
         <div class="section-title"><span>Add New Product</span></div>
         <div class="input-group">
           <label>Product Title</label>
-          <input type="text" id="prodTitle" placeholder="e.g. Google Pixel 8 (128GB)" />
+          <input type="text" id="prodTitle" placeholder="e.g. PSG Jersey 2026 or iPhone 13" />
         </div>
         <div class="input-group">
           <label>Category</label>
@@ -145,12 +149,24 @@
           </select>
         </div>
         <div class="input-group">
+          <label>Description</label>
+          <textarea id="prodDesc" rows="2" placeholder="Condition, storage (e.g. 128GB), material, or key features..."></textarea>
+        </div>
+        <div class="input-group">
+          <label>Available Sizes / Storage (comma separated, optional)</label>
+          <input type="text" id="prodSizes" placeholder="e.g. S, M, L, XL  or  128GB, 256GB" />
+        </div>
+        <div class="input-group">
+          <label>Available Colors (comma separated, optional)</label>
+          <input type="text" id="prodColors" placeholder="e.g. Blue, Red, Black" />
+        </div>
+        <div class="input-group">
           <label>Price (GH₵)</label>
-          <input type="number" id="prodPrice" placeholder="e.g. 3400" />
+          <input type="number" id="prodPrice" placeholder="e.g. 100" />
         </div>
         <div class="input-group">
           <label>Stock Quantity</label>
-          <input type="number" id="prodStock" value="5" />
+          <input type="number" id="prodStock" value="1" min="1" />
         </div>
         <div class="input-group">
           <label>Product Photo</label>
@@ -167,7 +183,34 @@
     </div>
   </section>
 
-  <!-- VIEW 5: ACCOUNT & ADMIN PANEL -->
+  <!-- VIEW 5: JIVE AI CUSTOMER SUPPORT -->
+  <section id="view-ai" class="view">
+    <div class="ai-banner">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>Jive AI Assistant</strong>
+        <span style="font-size:0.75rem;"><span class="ai-status-dot"></span>ONLINE</span>
+      </div>
+      <div style="font-size:1.1rem; font-weight:800;">How can I help you today?</div>
+      <div style="font-size:0.8rem; opacity:0.85; margin-top:4px;">Ask about products, prices, your orders, or selling on JIVE.</div>
+    </div>
+
+    <div class="ai-quick-grid">
+      <button class="ai-quick-btn" onclick="askQuickAI('Find products')">🛍️ Find products</button>
+      <button class="ai-quick-btn" onclick="askQuickAI('Track my order')">📦 Track my order</button>
+      <button class="ai-quick-btn" onclick="askQuickAI('How do I pay?')">💳 How do I pay?</button>
+      <button class="ai-quick-btn" onclick="askQuickAI('How do I sell on Jive?')">🏪 Sell on JIVE</button>
+    </div>
+
+    <div id="aiChatBox" class="ai-chat-box">
+      <div class="msg-bubble msg-ai">Hello! 👋 Welcome to JIVE. I can search live products on our marketplace, check your orders, or help you pay safely with MoMo & Card. What do you need?</div>
+    </div>
+
+    <div class="ai-input-row">
+      <input type="text" id="aiInput" placeholder="Ask Jive AI (e.g. Find jersey, Track order)..." />
+      <button id="aiSendBtn" class="btn btn-primary" style="width:auto; padding:0 16px;">Send</button>
+    </div>
+  </section>
+  <!-- VIEW 6: ACCOUNT & ADMIN PANEL -->
   <section id="view-account" class="view">
     <div id="authBox" class="card-box">
       <div class="section-title"><span id="authTitle">Sign In to JIVE</span></div>
@@ -203,7 +246,6 @@
       <button id="logoutBtn" class="btn btn-outline">Sign Out</button>
     </div>
 
-    <!-- Admin Revenue Overview (Visible for Admin role) -->
     <div id="adminPanelBox" class="card-box" style="display:none;">
       <div class="section-title"><span>Platform Admin Overview</span></div>
       <div class="stats-grid">
@@ -218,6 +260,56 @@
       </div>
     </div>
   </section>
+
+  <!-- FULL-SCREEN PRODUCT DETAILS & REVIEWS MODAL -->
+  <div id="productDetailModal" class="full-modal">
+    <div class="modal-topbar">
+      <button class="back-btn" onclick="closeProductModal()">← Back</button>
+      <strong id="modalHeaderTitle" style="font-size:0.95rem;">Product Details</strong>
+    </div>
+    <img id="modalProdImg" class="modal-hero-img" src="" alt="" />
+    <div style="padding:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span id="modalShopName" class="badge badge-green">Shop</span>
+        <span id="modalStockText" style="font-size:0.8rem; font-weight:700; color:var(--muted);">In Stock</span>
+      </div>
+      <h2 id="modalProdTitle" style="margin:8px 0 4px; font-size:1.25rem;"></h2>
+      <div id="modalProdPrice" style="font-size:1.35rem; font-weight:900; color:var(--primary); margin-bottom:10px;"></div>
+      <p id="modalProdDesc" style="font-size:0.88rem; color:var(--muted); line-height:1.45; margin-bottom:14px;"></p>
+
+      <div id="modalSizesWrap" style="margin-bottom:12px; display:none;">
+        <div style="font-size:0.8rem; font-weight:700;">Select Size / Option:</div>
+        <div id="modalSizesPills" class="option-pills"></div>
+      </div>
+
+      <div id="modalColorsWrap" style="margin-bottom:14px; display:none;">
+        <div style="font-size:0.8rem; font-weight:700;">Select Color:</div>
+        <div id="modalColorsPills" class="option-pills"></div>
+      </div>
+
+      <div style="display:flex; gap:8px; margin-bottom:18px;">
+        <button id="modalAddCartBtn" class="btn btn-primary">Add to Cart</button>
+        <a id="modalWhatsAppBtn" href="#" target="_blank" class="btn btn-outline" style="text-align:center; text-decoration:none; width:auto; padding:12px 14px;">WhatsApp</a>
+      </div>
+
+      <div class="card-box">
+        <div class="section-title"><span>Customer Reviews</span></div>
+        <div id="modalReviewsList" style="margin-bottom:12px;"></div>
+        <div class="input-group">
+          <label>Leave a Rating & Review</label>
+          <select id="reviewRating" style="margin-bottom:8px;">
+            <option value="5">★★★★★ (5/5 Excellent)</option>
+            <option value="4">★★★★☆ (4/5 Good)</option>
+            <option value="3">★★★☆☆ (3/5 Average)</option>
+            <option value="2">★★☆☆☆ (2/5 Poor)</option>
+            <option value="1">★☆☆☆☆ (1/5 Bad)</option>
+          </select>
+          <input type="text" id="reviewComment" placeholder="Write your honest review..." />
+        </div>
+        <button id="submitReviewBtn" class="btn btn-primary btn-sm">Post Review</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Bottom Tab Navigation -->
   <nav class="bottom-nav">
@@ -238,13 +330,16 @@
       <span class="nav-icon">🏪</span>
       <span>Sell</span>
     </button>
+    <button class="nav-item" data-view="view-ai">
+      <span class="nav-icon">🤖</span>
+      <span>AI Help</span>
+    </button>
     <button class="nav-item" data-view="view-account">
       <span class="nav-icon">👤</span>
       <span>Account</span>
     </button>
   </nav>
 
-  <!-- Load Config First, Then App Logic -->
   <script src="./config.js"></script>
   <script src="./app.js"></script>
 </body>

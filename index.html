@@ -6,33 +6,38 @@
   <title>JIVE — Shop & Sell Across Ghana</title>
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">
-    <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
   <script src="https://paystack.co"></script>
-  
 </head>
 <body class="light-mode">
+  
 
-  <!-- TOP BAR -->
+  <!-- TOP HEADER -->
   <header class="topbar">
     <div class="brand" onclick="navTo('home')">
       <span class="logo-badge">JIVE</span>
       <span class="greeting" id="welcomeText">Welcome, Guest 👋</span>
     </div>
     <div class="top-actions">
-      <button class="icon-btn" onclick="toggleTheme()" id="themeBtn" title="Switch Theme">🌙</button>
+      <button class="icon-btn" onclick="toggleTheme()" id="themeBtn">🌙</button>
       <button class="icon-btn" onclick="openCartModal()">🛒 <span id="cartCount" class="pill-count">0</span></button>
     </div>
   </header>
 
   <main id="appContainer">
-    <!-- 1. HOME / MARKETPLACE VIEW -->
+    <!-- 1. HOME TAB -->
     <section id="view-home" class="view active">
+      <div class="hero-banner">
+        <span class="hero-pill">🛡️ JIVE Escrow Protected</span>
+        <h2>Source & Shop Across Ghana</h2>
+        <p>Verified suppliers • Size & color options • Instant MoMo checkout</p>
+      </div>
+
       <div class="search-bar-wrap">
         <input type="text" id="searchInput" placeholder="Search phones, shoes, electronics..." oninput="filterProducts()">
         <button class="filter-btn" onclick="toggleFilterDrawer()">⚙️ Filters</button>
       </div>
 
-      <!-- FILTER DRAWER (500 - 1000 GH₵, Condition, City) -->
       <div id="filterDrawer" class="filter-drawer hidden">
         <div class="filter-row">
           <input type="number" id="minPrice" placeholder="Min GH₵ (e.g. 500)" oninput="filterProducts()">
@@ -60,7 +65,6 @@
         </div>
       </div>
 
-      <!-- CATEGORIES -->
       <div class="cat-scroll" id="categoryBar">
         <button class="cat-pill active" onclick="setCategory('All', this)">All</button>
         <button class="cat-pill" onclick="setCategory('Phones & Gadgets', this)">Phones & Gadgets</button>
@@ -70,7 +74,6 @@
         <button class="cat-pill" onclick="setCategory('Beauty', this)">Beauty</button>
       </div>
 
-      <!-- PRODUCT GRID -->
       <div id="productGrid" class="product-grid"></div>
     </section>
 
@@ -78,22 +81,22 @@
     <section id="view-wishlist" class="view">
       <h2 class="sec-title">❤️ Saved Wishlist</h2>
       <p class="sec-sub">Items saved with your chosen size & color</p>
-      <div id="wishlistGrid" class="product-grid"></div>
+      <div id="wishlistGrid" class="card-list"></div>
     </section>
-
-    <!-- 3. SUPPLIERS DIRECTORY TAB -->
+    <!-- 3. SUPPLIERS DIRECTORY -->
     <section id="view-suppliers" class="view">
-      <h2 class="sec-title">🏪 Verified Suppliers</h2>
-      <p class="sec-sub">Approved JIVE stores with verified MoMo payouts</p>
+      <h2 class="sec-title">Verified Suppliers</h2>
+      <p class="sec-sub">Approved stores with verified MoMo payouts</p>
       <div id="suppliersList" class="card-list"></div>
     </section>
-    <!-- 4. IN-APP MESSAGES TAB (ZERO WHATSAPP) -->
+
+    <!-- 4. IN-APP MESSAGES -->
     <section id="view-messages" class="view">
-      <h2 class="sec-title">💬 Supplier Messages</h2>
+      <h2 class="sec-title">Supplier Messages</h2>
       <div id="chatThreadList" class="card-list"></div>
       <div id="activeChatBox" class="chat-box hidden">
         <div class="chat-header">
-          <button class="chip-btn secondary" onclick="closeChat()">← Back</button>
+          <button type="button" class="chip-btn secondary" onclick="closeChat()">Back</button>
           <strong id="chatPartnerName">Supplier</strong>
         </div>
         <div id="chatProductRef" class="chat-product-ref"></div>
@@ -105,51 +108,47 @@
       </div>
     </section>
 
-    <!-- 5. ACCOUNT, SELLER STUDIO & ADMIN TAB -->
+    <!-- 5. ACCOUNT, SELLER STUDIO & ADMIN -->
     <section id="view-account" class="view">
-      <!-- AUTH FORM (Shown when logged out) -->
       <div id="authCard" class="card">
         <h2 id="authTitle">Sign In to JIVE</h2>
+        <p id="authFeedback" class="sec-sub"></p>
         <form onsubmit="handleAuth(event)">
-          <input type="text" id="authName" placeholder="Full Name (e.g. Emmanuel)" class="hidden">
+          <input type="text" id="authName" placeholder="Full Name" class="hidden">
           <input type="email" id="authEmail" placeholder="Email Address" required>
-          <input type="password" id="authPassword" placeholder="Password (min 6 chars)" required>
+          <input type="password" id="authPassword" placeholder="Password (6+ chars)" required>
           <button type="submit" class="primary-btn" id="authSubmitBtn">Sign In</button>
         </form>
         <p class="toggle-auth" onclick="toggleAuthMode()" id="authSwitchText">New here? Create an Account</p>
       </div>
 
-      <!-- LOGGED IN PROFILE & DASHBOARDS -->
       <div id="profileSection" class="hidden">
         <div class="card profile-header-card">
-          <img id="userAvatarImg" src="https://placeholder.com" class="avatar-lg" alt="Profile">
+          <img id="userAvatarImg" src="https://ui-avatars.com" class="avatar-lg" alt="Avatar">
           <div>
-            <h3 id="profName">Emmanuel</h3>
-            <p id="profRoleBadge" class="badge-green">Buyer Account</p>
-            <label class="file-label">📷 Change Photo
+            <h3 id="profName">User</h3>
+            <span id="profRoleBadge" class="badge-green">Buyer Account</span>
+            <label class="file-label">Change Photo
               <input type="file" accept="image/*" onchange="uploadAvatar(event)" hidden>
             </label>
           </div>
-          <button class="chip-btn secondary" onclick="signOutUser()">Sign Out</button>
+          <button type="button" class="chip-btn secondary" onclick="signOutUser()">Sign Out</button>
         </div>
 
-        <!-- SUB-TABS: MY ORDERS | SELLER STUDIO | ADMIN -->
         <div class="sub-tabs">
-          <button class="sub-pill active" onclick="showAccountSub('orders', this)">📦 My Orders</button>
-          <button class="sub-pill" onclick="showAccountSub('seller', this)">🏪 Seller Studio</button>
-          <button class="sub-pill" id="adminTabBtn" onclick="showAccountSub('admin', this)">🛡️ Admin</button>
+          <button type="button" class="sub-pill active" onclick="showAccountSub('orders', this)">Orders</button>
+          <button type="button" class="sub-pill" onclick="showAccountSub('seller', this)">Seller Studio</button>
+          <button type="button" class="sub-pill" id="adminTabBtn" onclick="showAccountSub('admin', this)">Admin</button>
         </div>
 
-        <!-- A. MY ORDERS -->
         <div id="sub-orders" class="sub-panel">
           <div id="buyerOrdersList" class="card-list"></div>
         </div>
 
-        <!-- B. SELLER STUDIO (MoMo Payout Setup + Multi-Photo Posting) -->
         <div id="sub-seller" class="sub-panel hidden">
           <div id="storeSetupCard" class="card">
-            <h3>Open Your Verified JIVE Storefront</h3>
-            <p class="sec-sub">Fill in your MoMo wallet so Paystack sends your 95% payouts automatically.</p>
+            <h3>Open Verified Storefront</h3>
+            <p class="sec-sub">Add your MoMo wallet for 95% Paystack payouts.</p>
             <form onsubmit="saveStorefront(event)">
               <input type="text" id="shopNameInput" placeholder="Shop Name" required>
               <select id="shopCityInput">
@@ -159,19 +158,19 @@
                 <option value="Takoradi">Takoradi</option>
                 <option value="Bibiani / Sefwi">Bibiani / Sefwi</option>
               </select>
-              <select id="momoNetworkInput" required>
+              <select id="momoNetworkInput">
                 <option value="MTN">MTN Mobile Money</option>
                 <option value="Telecel">Telecel Cash</option>
                 <option value="AT">AT Money</option>
               </select>
-              <input type="tel" id="momoNumberInput" placeholder="MoMo Number (e.g. 024XXXXXXX)" required>
-              <input type="text" id="momoNameInput" placeholder="Registered MoMo Account Name" required>
-              <button type="submit" class="primary-btn">Save Storefront & MoMo</button>
+              <input type="tel" id="momoNumberInput" placeholder="MoMo Number" required>
+              <input type="text" id="momoNameInput" placeholder="MoMo Account Name" required>
+              <button type="submit" class="primary-btn">Save Storefront</button>
             </form>
           </div>
 
           <div id="addProductCard" class="card hidden">
-            <h3>➕ Post New Product</h3>
+            <h3>Post New Product</h3>
             <form onsubmit="publishProduct(event)">
               <input type="text" id="pTitle" placeholder="Product Title" required>
               <div class="filter-row">
@@ -182,46 +181,75 @@
                   <option value="Home & Living">Home & Living</option>
                   <option value="Beauty">Beauty</option>
                 </select>
-                <select id="pCondition" required>
+                <select id="pCondition">
                   <option value="Brand New">Brand New</option>
                   <option value="Used">Used / UK Used</option>
                 </select>
               </div>
               <div class="filter-row">
                 <input type="number" id="pPrice" placeholder="Price (GH₵)" min="1" required>
-                <input type="number" id="pStock" placeholder="Stock Qty" min="1" value="1" required>
+                <input type="number" id="pStock" placeholder="Stock" min="1" value="1" required>
               </div>
-              <input type="text" id="pSizes" placeholder="Sizes (comma separated, e.g. S, M, L, XL or 128GB, 256GB)" required>
-              <input type="text" id="pColors" placeholder="Colors (comma separated, e.g. Black, White, Blue)" required>
-              <textarea id="pDesc" rows="2" placeholder="Product details & specs..." required></textarea>
-              <label class="file-label">📸 Upload Product Photos (Select 1 to 4 photos)
+              <input type="text" id="pSizes" placeholder="Sizes (e.g. S, M, L or 128GB, 256GB)" required>
+              <input type="text" id="pColors" placeholder="Colors (e.g. Black, White, Blue)" required>
+              <textarea id="pDesc" rows="2" placeholder="Product specs & details..." required></textarea>
+              <label class="file-label">Select 1 to 4 Photos
                 <input type="file" id="pPhotos" accept="image/*" multiple required>
               </label>
               <button type="submit" class="primary-btn">Publish Product</button>
             </form>
-            <h4 style="margin-top:16px;">Incoming Shop Orders</h4>
+            <h4 style="margin-top:14px;">Shop Orders</h4>
             <div id="sellerOrdersList" class="card-list"></div>
           </div>
         </div>
-
-                <!-- C. ADMIN APPROVAL PANEL -->
+        <!-- FULL ADMIN CONTROL CENTER -->
         <div id="sub-admin" class="sub-panel hidden">
+          <div class="filter-row" style="margin-bottom:12px;">
+            <div class="card" style="margin-bottom:0; text-align:center;">
+              <div class="prod-meta">Gross Sales</div>
+              <div id="adminGrossSales" class="price-lg">₵0.00</div>
+            </div>
+            <div class="card" style="margin-bottom:0; text-align:center;">
+              <div class="prod-meta">Platform Profit (5%)</div>
+              <div id="adminNetCommission" class="price-lg" style="color:var(--accent);">₵0.00</div>
+            </div>
+          </div>
+
           <div class="card">
-            <h3>🛡️ Admin Supplier Approvals</h3>
+            <h3>Grant Admin or Supplier Access</h3>
+            <p class="sec-sub">Promote any registered user by email.</p>
+            <input type="email" id="promoteEmailInput" placeholder="User Email Address">
+            <div class="filter-row">
+              <button type="button" class="chip-btn" onclick="promoteUserByEmail('admin')">Make Admin</button>
+              <button type="button" class="primary-btn-sm" onclick="promoteUserByEmail('supplier')">Approve Supplier</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Supplier Store Approvals</h3>
             <div id="adminSuppliersList" class="card-list"></div>
           </div>
+
+          <div class="card">
+            <h3>Supplier MoMo Payouts (95%)</h3>
+            <div id="adminPayoutsList" class="card-list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Moderate Live Products</h3>
+            <div id="adminProductsList" class="card-list"></div>
+          </div>
         </div>
-        
       </div>
     </section>
   </main>
 
-  <!-- PRODUCT DETAILS MODAL (Multi-photo, Size/Color Pickers, Wishlist, In-App Chat, Buy Now) -->
+  <!-- PRODUCT DETAILS MODAL -->
   <div id="productModal" class="modal hidden">
     <div class="modal-content">
       <div class="modal-top">
-        <button class="chip-btn secondary" onclick="closeProductModal()">← Back</button>
-        <button class="icon-btn" onclick="toggleWishlistCurrent()" id="modalWishBtn">🤍 Save</button>
+        <button type="button" class="chip-btn secondary" onclick="closeProductModal()">Back</button>
+        <button type="button" class="chip-btn" onclick="toggleWishlistCurrent()">Save Wishlist</button>
       </div>
       <img id="mMainImg" src="" class="modal-hero-img" alt="Product">
       <div id="mThumbs" class="thumb-strip"></div>
@@ -240,27 +268,26 @@
       <div id="mColorPills" class="variant-row"></div>
 
       <div class="modal-actions">
-        <button class="chip-btn secondary" onclick="chatWithSupplier()">💬 Chat Supplier</button>
-        <button class="chip-btn" onclick="addToCartFromModal()">🛒 Add Cart</button>
-        <button class="primary-btn-sm" onclick="buyNowFromModal()">⚡ Buy Now</button>
+        <button type="button" class="chip-btn secondary" onclick="chatWithSupplier()">Chat Seller</button>
+        <button type="button" class="chip-btn" onclick="addToCartFromModal()">Add Cart</button>
+        <button type="button" class="primary-btn-sm" onclick="buyNowFromModal()">Buy Now</button>
       </div>
-            <!-- VERIFIED BUYER REVIEWS -->
+
       <div style="margin-top:18px; border-top:1px solid var(--border); padding-top:12px;">
-        <h4 style="margin-bottom:8px;">⭐ Verified Buyer Reviews</h4>
+        <h4 style="margin-bottom:8px;">Verified Buyer Reviews</h4>
         <div id="modalReviewsList" class="card-list" style="margin-bottom:10px;"></div>
         <div id="reviewFormWrap" class="hidden">
           <select id="revStars">
-            <option value="5">★★★★★ (5/5 Excellent)</option>
-            <option value="4">★★★★☆ (4/5 Good)</option>
-            <option value="3">★★★☆☆ (3/5 Average)</option>
-            <option value="2">★★☆☆☆ (2/5 Poor)</option>
-            <option value="1">★☆☆☆☆ (1/5 Bad)</option>
+            <option value="5">5 Stars - Excellent</option>
+            <option value="4">4 Stars - Good</option>
+            <option value="3">3 Stars - Average</option>
+            <option value="2">2 Stars - Poor</option>
+            <option value="1">1 Star - Bad</option>
           </select>
           <input type="text" id="revText" placeholder="Write your honest review...">
-          <button type="button" class="chip-btn" onclick="submitReview()">Post Verified Review</button>
+          <button type="button" class="chip-btn" onclick="submitReview()">Post Review</button>
         </div>
       </div>
-
     </div>
   </div>
 
@@ -268,8 +295,8 @@
   <div id="cartModal" class="modal hidden">
     <div class="modal-content">
       <div class="modal-top">
-        <h3>🛒 Cart & Paystack Checkout</h3>
-        <button class="chip-btn secondary" onclick="closeCartModal()">✕</button>
+        <h3>Cart & Paystack Checkout</h3>
+        <button type="button" class="chip-btn secondary" onclick="closeCartModal()">Close</button>
       </div>
       <div id="cartItemsList"></div>
       <select id="checkoutCity">
@@ -279,20 +306,35 @@
         <option value="Takoradi">Takoradi</option>
         <option value="Bibiani / Sefwi">Bibiani / Sefwi</option>
       </select>
-      <input type="text" id="checkoutAddress" placeholder="Exact Delivery Address / Landmark" required>
-      <input type="tel" id="checkoutPhone" placeholder="Your MoMo / Call Number" required>
+      <input type="text" id="checkoutAddress" placeholder="Delivery Address / Landmark" required>
+      <input type="tel" id="checkoutPhone" placeholder="Your MoMo / Phone Number" required>
       <div class="checkout-total">Total: <strong id="cartTotalText">₵0.00</strong></div>
-      <button class="primary-btn" onclick="payWithPaystack()">🔒 Pay Safely with MoMo / Card</button>
+      <button type="button" class="primary-btn" onclick="payWithPaystack()">Pay with MoMo / Card</button>
     </div>
   </div>
 
-  <!-- BOTTOM NAVIGATION (5 CLEAN TABS) -->
+  <!-- BOTTOM SVG NAVIGATION -->
   <nav class="bottom-nav">
-    <button class="nav-item active" onclick="navTo('home', this)">🏠<span>Home</span></button>
-    <button class="nav-item" onclick="navTo('wishlist', this)">❤️<span>Wishlist</span></button>
-    <button class="nav-item" onclick="navTo('suppliers', this)">🏪<span>Suppliers</span></button>
-    <button class="nav-item" onclick="navTo('messages', this)">💬<span>Messages</span></button>
-    <button class="nav-item" onclick="navTo('account', this)">👤<span>Account</span></button>
+    <button type="button" class="nav-item active" onclick="navTo('home', this)">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/></svg>
+      <span>Home</span>
+    </button>
+    <button type="button" class="nav-item" onclick="navTo('wishlist', this)">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+      <span>Wishlist</span>
+    </button>
+    <button type="button" class="nav-item" onclick="navTo('suppliers', this)">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l1.5-5h15L21 9M4 9v11h16V9M9 20v-6h6v6"/></svg>
+      <span>Suppliers</span>
+    </button>
+    <button type="button" class="nav-item" onclick="navTo('messages', this)">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      <span>Messages</span>
+    </button>
+    <button type="button" class="nav-item" onclick="navTo('account', this)">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+      <span>Account</span>
+    </button>
   </nav>
 
   <script src="config.js"></script>

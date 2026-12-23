@@ -244,6 +244,23 @@
         <button class="chip-btn" onclick="addToCartFromModal()">🛒 Add Cart</button>
         <button class="primary-btn-sm" onclick="buyNowFromModal()">⚡ Buy Now</button>
       </div>
+            <!-- VERIFIED BUYER REVIEWS -->
+      <div style="margin-top:18px; border-top:1px solid var(--border); padding-top:12px;">
+        <h4 style="margin-bottom:8px;">⭐ Verified Buyer Reviews</h4>
+        <div id="modalReviewsList" class="card-list" style="margin-bottom:10px;"></div>
+        <div id="reviewFormWrap" class="hidden">
+          <select id="revStars">
+            <option value="5">★★★★★ (5/5 Excellent)</option>
+            <option value="4">★★★★☆ (4/5 Good)</option>
+            <option value="3">★★★☆☆ (3/5 Average)</option>
+            <option value="2">★★☆☆☆ (2/5 Poor)</option>
+            <option value="1">★☆☆☆☆ (1/5 Bad)</option>
+          </select>
+          <input type="text" id="revText" placeholder="Write your honest review...">
+          <button type="button" class="chip-btn" onclick="submitReview()">Post Verified Review</button>
+        </div>
+      </div>
+
     </div>
   </div>
 

@@ -651,19 +651,20 @@ async function updateOrderStatus(orderId, status) {
   loadSellerOrders();
 }
 
+// ==========================================
+// FULL ADMIN CONTROL CENTER (NO SUPABASE NEEDED)
+// ==========================================
 async function loadAdminSuppliers() {
   if (!currentProfile || currentProfile.role !== 'admin') {
     document.getElementById('adminTabBtn').classList.add('hidden');
     return;
   }
   document.getElementById('adminTabBtn').classList.remove('hidden');
-  const { data } = await db.from('profiles').select('*').neq('supplier_status', 'none');
-  const box = document.getElementById('adminSuppliersList');
-  if (!data || !data.length) {
-    box.innerHTML = `<div class="card">No supplier applications yet.</div>`;
-    return;
-  }
-  box.innerHTML = data.map(s => `
+
+  // 1. Load Supplier Applications
+  const { data: suppliers } = await db.from('profiles').select('*').neq('supplier_status', 'none');
+  const supBox = document.getElementById('adminSuppliersList');
+  supBox.innerHTML = (suppliers && suppliers.length) ? suppliers.map(s => `
     <div class="card">
       <strong>${esc(s.shop_name)}</strong> (${esc(s.full_name)})
       <p class="prod-meta">MoMo: ${esc(s.momo_network)} ${esc(s.momo_number)} (${esc(s.momo_name)})</p>
@@ -672,12 +673,76 @@ async function loadAdminSuppliers() {
         <button class="primary-btn-sm" onclick="setSupplierStatus('${s.id}', 'approved')">✔ Approve</button>
         <button class="chip-btn secondary" onclick="setSupplierStatus('${s.id}', 'rejected')">✕ Reject</button>
       </div>
-    </div>`).join('');
+    </div>`).join('') : `<div class="card">No supplier applications yet.</div>`;
+
+  // 2. Load Gross Sales, 5% Profit & Supplier MoMo Payouts
+  const { data: orders } = await db.from('orders').select('*').order('created_at', { ascending: false });
+  let gross = 0;
+  let profit = 0;
+  (orders || []).forEach(o => {
+    gross += Number(o.total_amount || 0);
+    profit += Number(o.platform_fee || 0);
+  });
+  document.getElementById('adminGrossSales').textContent = `₵${gross.toFixed(2)}`;
+  document.getElementById('adminNetCommission').textContent = `₵${profit.toFixed(2)}`;
+
+  const payBox = document.getElementById('adminPayoutsList');
+  payBox.innerHTML = (orders && orders.length) ? orders.map(o => {
+    const sup = (suppliers || []).find(s => s.id === o.supplier_id);
+    const momoInfo = sup ? `${sup.momo_network} ${sup.momo_number} (${sup.momo_name})` : 'Check Supplier Profile';
+    return `
+      <div class="card">
+        <strong>${esc(o.product_title)}</strong> — <span class="badge-blue">${esc(o.order_status)}</span>
+        <p class="prod-meta">Send 95% Payout: <strong>₵${Number(o.supplier_payout).toFixed(2)}</strong></p>
+        <p class="prod-meta">📲 ${esc(momoInfo)}</p>
+        ${o.payment_status !== 'settled'
+          ? `<button class="primary-btn-sm" style="margin-top:8px;" onclick="markPayoutSent('${o.id}')">💸 Mark MoMo Sent</button>`
+          : `<span class="badge-green" style="margin-top:6px;">✔ MoMo Payout Sent</span>`}
+      </div>`;
+  }).join('') : `<div class="card">No orders to settle yet.</div>`;
+
+  // 3. Load Live Products for Moderation
+  const prodBox = document.getElementById('adminProductsList');
+  prodBox.innerHTML = (allProducts && allProducts.length) ? allProducts.map(p => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <strong>${esc(p.title)}</strong>
+        <div class="prod-meta">🏪 ${esc(p.shop_name)} • ₵${Number(p.price).toFixed(2)}</div>
+      </div>
+      <button class="chip-btn secondary" onclick="adminDeleteProduct('${p.id}')">🗑 Remove</button>
+    </div>`).join('') : `<div class="card">No live products.</div>`;
 }
 
 async function setSupplierStatus(profileId, status) {
   await db.from('profiles').update({ supplier_status: status }).eq('id', profileId);
   loadAdminSuppliers();
 }
+
+async function promoteUserByEmail(targetRole) {
+  const email = document.getElementById('promoteEmailInput').value.trim();
+  if (!email) return alert('Enter a registered user email first.');
+  const updates = targetRole === 'admin'
+    ? { role: 'admin', supplier_status: 'approved' }
+    : { role: 'supplier', supplier_status: 'approved' };
+
+  const { error } = await db.from('profiles').update(updates).eq('email', email);
+  if (error) return alert(error.message);
+  document.getElementById('promoteEmailInput').value = '';
+  alert(`Updated ${email} to ${targetRole.toUpperCase()}!`);
+  loadAdminSuppliers();
+}
+
+async function markPayoutSent(orderId) {
+  await db.from('orders').update({ payment_status: 'settled' }).eq('id', orderId);
+  loadAdminSuppliers();
+}
+
+async function adminDeleteProduct(prodId) {
+  if (!confirm('Remove this product from the marketplace?')) return;
+  await db.from('products').delete().eq('id', prodId);
+  await loadProducts();
+  loadAdminSuppliers();
+}
+
 
 initApp();

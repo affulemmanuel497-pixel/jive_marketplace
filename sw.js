@@ -1,8 +1,6 @@
-const CACHE_NAME = "jive-marketplace-v11";
-const CORE_ASSETS = ["./", "./index.html", "./style.css", "./config.js", "./app.js", "./manifest.json"];
+const CACHE_NAME = "jive-marketplace-v12";
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(CORE_ASSETS)));
   self.skipWaiting();
 });
 
@@ -16,15 +14,14 @@ self.addEventListener("activate", (e) => {
 });
 
 self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET" || !e.request.url.startsWith(self.location.origin)) return;
+  if (e.request.method !== "GET") return;
   e.respondWith(
-    caches.match(e.request).then((cached) => {
-      const networkFetch = fetch(e.request).then((res) => {
+    fetch(e.request)
+      .then((res) => {
         const copy = res.clone();
-        caches.open(CACHE_NAME).then((c) => c.put(e.request, copy));
+        caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));
         return res;
-      });
-      return cached || networkFetch;
-    })
+      })
+      .catch(() => caches.match(e.request))
   );
 });

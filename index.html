@@ -116,7 +116,11 @@
         <form onsubmit="handleAuth(event)">
           <input type="text" id="authName" placeholder="Full Name" class="hidden">
           <input type="email" id="authEmail" placeholder="Email Address" required>
-          <input type="password" id="authPassword" placeholder="Password (6+ chars)" required>
+                    <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <input type="password" id="authPassword" placeholder="Password (6+ chars)" style="margin-bottom:0; flex:1;" required>
+            <button type="button" id="togglePwdBtn" class="chip-btn secondary" onclick="togglePasswordView()">Show</button>
+                    </div>
+          
           <button type="submit" class="primary-btn" id="authSubmitBtn">Sign In</button>
         </form>
         <p class="toggle-auth" onclick="toggleAuthMode()" id="authSwitchText">New here? Create an Account</p>

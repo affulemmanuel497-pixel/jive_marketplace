@@ -1,4 +1,4 @@
-const CACHE_NAME = "jive-marketplace-v4";
+const CACHE_NAME = "jive-marketplace-v6";
 const CORE_ASSETS = ["./", "./index.html", "./style.css", "./config.js", "./app.js", "./manifest.json"];
 
 self.addEventListener("install", (e) => {

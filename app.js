@@ -59,14 +59,21 @@ function navTo(viewId, btnEl) {
 
 async function initApp() {
   updateCartBadge();
+  const fb = document.getElementById('authFeedback');
   try {
     if (!window.supabase || !window.supabase.createClient) {
-      await loadScript('https://' + 'cdn.jsdelivr.net' + '/npm/@supabase/supabase-js@2');
+      await loadScript('https://' + 'unpkg.com' + '/@supabase/supabase-js@2/dist/umd/supabase.js');
     }
     if (!window.PaystackPop) {
       await loadScript('https://' + 'js.paystack.co' + '/v1/inline.js');
     }
-    db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const sbUrl = window.SUPABASE_URL || (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '');
+    const sbKey = window.SUPABASE_ANON_KEY || (typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY : '');
+    if (!sbUrl || !sbKey) {
+      if (fb) fb.textContent = 'Missing Supabase keys in config.js';
+      return;
+    }
+    db = window.supabase.createClient(sbUrl, sbKey);
 
     const { data: { session } } = await db.auth.getSession();
     if (session && session.user) {
@@ -75,9 +82,10 @@ async function initApp() {
     }
     await loadProducts();
   } catch (err) {
-    console.error('Init error:', err);
+    if (fb) fb.textContent = 'Server error: ' + err.message;
   }
 }
+
 
 async function loadUserProfile() {
   if (!db || !currentUser) return;

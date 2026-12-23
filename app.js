@@ -1,8 +1,7 @@
 // ==========================================
 // JIVE MARKETPLACE - APP.JS (PART 1 OF 3)
 // ==========================================
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
+let db = null;
 let currentUser = null;
 let currentProfile = null;
 let allProducts = [];
@@ -14,9 +13,19 @@ let cart = JSON.parse(localStorage.getItem('jive_cart') || '[]');
 let isSignUpMode = false;
 let activeChat = null;
 
-// Safe HTML sanitizer to prevent XSS / script injection
 function esc(str) {
   return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+// Bulletproof dynamic script loader (prevents URL truncation)
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
 }
 
 // Theme Init
@@ -31,7 +40,6 @@ function toggleTheme() {
   document.getElementById('themeBtn').textContent = isDark ? '☀️' : '🌙';
 }
 
-// Navigation
 function navTo(viewId, btnEl) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById('view-' + viewId).classList.add('active');
@@ -42,31 +50,60 @@ function navTo(viewId, btnEl) {
   if (viewId === 'wishlist') loadWishlist();
   if (viewId === 'suppliers') loadSuppliers();
   if (viewId === 'messages') loadChatThreads();
-  if (viewId === 'account' && currentUser) { loadBuyerOrders(); loadSellerOrders(); loadAdminSuppliers(); }
+  if (viewId === 'account' && currentUser) {
+    loadBuyerOrders();
+    loadSellerOrders();
+    loadAdminSuppliers();
+  }
 }
 
-// Init Session
 async function initApp() {
   updateCartBadge();
-  const { data: { session } } = await db.auth.getSession();
-  if (session?.user) {
-    currentUser = session.user;
-    await loadUserProfile();
+  try {
+    if (!window.supabase || !window.supabase.createClient) {
+      await loadScript('https://' + 'cdn.jsdelivr.net' + '/npm/@supabase/supabase-js@2');
+    }
+    if (!window.PaystackPop) {
+      await loadScript('https://' + 'js.paystack.co' + '/v1/inline.js');
+    }
+    db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const { data: { session } } = await db.auth.getSession();
+    if (session && session.user) {
+      currentUser = session.user;
+      await loadUserProfile();
+    }
+    await loadProducts();
+  } catch (err) {
+    console.error('Init error:', err);
   }
-  await loadProducts();
 }
 
 async function loadUserProfile() {
-  const { data } = await db.from('profiles').select('*').eq('id', currentUser.id).single();
+  if (!db || !currentUser) return;
+  let { data } = await db.from('profiles').select('*').eq('id', currentUser.id).single();
+
+  if (!data) {
+    const fallbackName = currentUser.email.split('@')[0];
+    await db.from('profiles').insert({
+      id: currentUser.id,
+      full_name: fallbackName,
+      email: currentUser.email,
+      role: 'buyer'
+    });
+    const res = await db.from('profiles').select('*').eq('id', currentUser.id).single();
+    data = res.data;
+  }
+
   if (data) {
     currentProfile = data;
     const firstName = data.full_name.split(' ')[0];
     document.getElementById('welcomeText').textContent = `Welcome, ${firstName} 👋`;
     document.getElementById('profName').textContent = data.full_name;
     document.getElementById('profRoleBadge').textContent =
-      data.role === 'admin' ? '🛡️ Main Admin' :
-      data.supplier_status === 'approved' ? `✔ Verified Supplier (${data.shop_name})` :
-      data.supplier_status === 'pending' ? '⏳ Supplier Pending Approval' : 'Buyer Account';
+      data.role === 'admin' ? 'Main Admin' :
+      data.supplier_status === 'approved' ? `Verified Supplier (${data.shop_name})` :
+      data.supplier_status === 'pending' ? 'Supplier Pending Approval' : 'Buyer Account';
     if (data.avatar_url) document.getElementById('userAvatarImg').src = data.avatar_url;
 
     document.getElementById('authCard').classList.add('hidden');
@@ -79,44 +116,63 @@ async function loadUserProfile() {
   }
 }
 
-// Auth
 function toggleAuthMode() {
   isSignUpMode = !isSignUpMode;
   document.getElementById('authTitle').textContent = isSignUpMode ? 'Create JIVE Account' : 'Sign In to JIVE';
   document.getElementById('authSubmitBtn').textContent = isSignUpMode ? 'Create Account' : 'Sign In';
   document.getElementById('authName').classList.toggle('hidden', !isSignUpMode);
   document.getElementById('authSwitchText').textContent = isSignUpMode ? 'Already have an account? Sign In' : 'New here? Create an Account';
+  document.getElementById('authFeedback').textContent = '';
 }
 
 async function handleAuth(e) {
   e.preventDefault();
+  if (!db) return alert('Still connecting to server, please try again in 2 seconds.');
+  const fb = document.getElementById('authFeedback');
+  const btn = document.getElementById('authSubmitBtn');
   const email = document.getElementById('authEmail').value.trim();
   const password = document.getElementById('authPassword').value;
   const fullName = document.getElementById('authName').value.trim() || 'JIVE User';
 
+  btn.disabled = true;
+  fb.textContent = isSignUpMode ? 'Creating your account...' : 'Signing you in...';
+
   if (isSignUpMode) {
     const { data, error } = await db.auth.signUp({ email, password });
-    if (error) return alert(error.message);
+    btn.disabled = false;
+    if (error) {
+      fb.textContent = error.message;
+      return;
+    }
     if (data.user) {
       await db.from('profiles').insert({ id: data.user.id, full_name: fullName, email, role: 'buyer' });
-      alert('Account created! Welcome to JIVE.');
+      if (!data.session) {
+        fb.textContent = 'Account created! Please sign in now.';
+        toggleAuthMode();
+        return;
+      }
       currentUser = data.user;
+      fb.textContent = '';
       await loadUserProfile();
     }
   } else {
     const { data, error } = await db.auth.signInWithPassword({ email, password });
-    if (error) return alert(error.message);
+    btn.disabled = false;
+    if (error) {
+      fb.textContent = error.message;
+      return;
+    }
     currentUser = data.user;
+    fb.textContent = '';
     await loadUserProfile();
   }
 }
 
 async function signOutUser() {
-  await db.auth.signOut();
+  if (db) await db.auth.signOut();
   location.reload();
 }
 
-// Image Compression Helper
 function compressImage(file, maxW = 700) {
   return new Promise(resolve => {
     const reader = new FileReader();
@@ -143,12 +199,13 @@ async function uploadAvatar(e) {
   document.getElementById('userAvatarImg').src = dataUrl;
   alert('Profile photo updated!');
 }
+
 // ==========================================
 // JIVE MARKETPLACE - APP.JS (PART 2 OF 3)
 // ==========================================
 
-// Load & Filter Products
 async function loadProducts() {
+  if (!db) return;
   const { data } = await db.from('products').select('*').order('created_at', { ascending: false });
   allProducts = data || [];
   filterProducts();
@@ -204,7 +261,7 @@ function filterProducts() {
 function renderProductGrid(items, containerId) {
   const grid = document.getElementById(containerId);
   if (!items.length) {
-    grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center;">No matching products found.</div>`;
+    grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center;">No products listed yet. Open <strong>Account → Seller Studio</strong> to post your first product!</div>`;
     return;
   }
   grid.innerHTML = items.map(p => {
@@ -218,13 +275,12 @@ function renderProductGrid(items, containerId) {
         <div class="prod-body">
           <div class="prod-title">${esc(p.title)}</div>
           <div class="prod-price">₵${Number(p.price).toFixed(2)}</div>
-          <div class="prod-meta">🏪 ${esc(p.shop_name)} • ${esc(p.city || 'Ghana')}</div>
+          <div class="prod-meta">${esc(p.shop_name)} • ${esc(p.city || 'Ghana')}</div>
         </div>
       </div>`;
   }).join('');
 }
 
-// Product Modal (Multi-photo + Size & Color Pickers)
 function openProductModal(id) {
   const p = allProducts.find(x => x.id === id);
   if (!p) return;
@@ -237,7 +293,7 @@ function openProductModal(id) {
   ).join('');
 
   document.getElementById('mCondition').textContent = p.condition || 'Brand New';
-  document.getElementById('mShop').textContent = `✔ ${p.shop_name}`;
+  document.getElementById('mShop').textContent = p.shop_name;
   document.getElementById('mTitle').textContent = p.title;
   document.getElementById('mPrice').textContent = `₵${Number(p.price).toFixed(2)}`;
   document.getElementById('mDesc').textContent = p.description || '';
@@ -253,8 +309,8 @@ function openProductModal(id) {
   document.getElementById('mColorPills').innerHTML = colors.map((c, idx) =>
     `<button type="button" class="var-pill ${idx === 0 ? 'selected' : ''}" onclick="pickColor('${esc(c)}', this)">${esc(c)}</button>`
   ).join('');
-loadProductReviews(p.id);
-  
+
+  loadProductReviews(p.id);
   document.getElementById('productModal').classList.remove('hidden');
 }
 
@@ -280,9 +336,9 @@ function pickColor(val, el) {
   el.classList.add('selected');
 }
 
-// Wishlist (Saves Product + Chosen Size & Color)
+// Alibaba-Style Wishlist
 async function toggleWishlistCurrent() {
-  if (!currentUser) return alert('Please sign in first to save items to your Wishlist.');
+  if (!currentUser) return alert('Please sign in under Account first to save items.');
   if (!selectedProduct) return;
 
   await db.from('wishlist').insert({
@@ -291,289 +347,79 @@ async function toggleWishlistCurrent() {
     selected_size: chosenSize,
     selected_color: chosenColor
   });
-  alert(`Saved to Wishlist ❤️ (${chosenSize}, ${chosenColor})`);
+  alert(`Saved to Wishlist (${chosenSize}, ${chosenColor})!`);
 }
 
 async function loadWishlist() {
+  const grid = document.getElementById('wishlistGrid');
   if (!currentUser) {
-    document.getElementById('wishlistGrid').innerHTML = `<div class="card" style="grid-column:1/-1;">Sign in under Account to view your saved Wishlist.</div>`;
+    grid.innerHTML = `<div class="card" style="text-align:center;">Sign in under <strong>Account</strong> to view your saved Wishlist.</div>`;
     return;
   }
   const { data } = await db.from('wishlist').select('*, products(*)').eq('user_id', currentUser.id).order('created_at', { ascending: false });
-  const grid = document.getElementById('wishlistGrid');
   if (!data || !data.length) {
-    grid.innerHTML = `<div class="card" style="grid-column:1/-1;">Your Wishlist is empty. Tap 🤍 Save on any product!</div>`;
+    grid.innerHTML = `<div class="card" style="text-align:center;">Your Wishlist is empty. Tap <strong>Save Wishlist</strong> on any product!</div>`;
     return;
   }
   grid.innerHTML = data.filter(w => w.products).map(w => {
     const p = w.products;
     const img = (p.images && p.images[0]) ? p.images[0] : 'https://placehold.co';
     return `
-      <div class="prod-card" onclick="openProductModal('${p.id}')">
-        <div class="prod-img-wrap"><img src="${img}"></div>
-        <div class="prod-body">
+      <div class="wish-row">
+        <img src="${img}" onclick="openProductModal('${p.id}')">
+        <div class="wish-info" onclick="openProductModal('${p.id}')">
           <div class="prod-title">${esc(p.title)}</div>
           <div class="prod-price">₵${Number(p.price).toFixed(2)}</div>
-          <div class="prod-meta">Chosen: ${esc(w.selected_size)} • ${esc(w.selected_color)}</div>
+          <span class="badge-blue">${esc(w.selected_size)} • ${esc(w.selected_color)}</span>
+        </div>
+        <div class="wish-actions">
+          <button type="button" class="primary-btn-sm" onclick="openProductModal('${p.id}')">Buy</button>
+          <button type="button" class="chip-btn secondary" onclick="removeWishlistItem('${w.id}')">Remove</button>
         </div>
       </div>`;
   }).join('');
 }
-// ==========================================
-// JIVE MARKETPLACE - APP.JS (PART 3 OF 4)
-// ==========================================
 
-function updateCartBadge() {
-  document.getElementById('cartCount').textContent = cart.reduce((sum, i) => sum + i.qty, 0);
+async function removeWishlistItem(wishId) {
+  await db.from('wishlist').delete().eq('id', wishId);
+  loadWishlist();
 }
 
-function addToCartFromModal() {
-  if (!selectedProduct) return;
-  cart.push({
-    id: selectedProduct.id,
-    supplier_id: selectedProduct.supplier_id,
-    title: selectedProduct.title,
-    price: Number(selectedProduct.price),
-    size: chosenSize,
-    color: chosenColor,
-    qty: 1
+// Verified Buyer Reviews
+async function loadProductReviews(productId) {
+  const box = document.getElementById('modalReviewsList');
+  const formWrap = document.getElementById('reviewFormWrap');
+  formWrap.classList.add('hidden');
+
+  const { data: revs } = await db.from('reviews').select('*').eq('product_id', productId).order('created_at', { ascending: false });
+  box.innerHTML = (revs && revs.length) ? revs.map(r => `
+    <div class="card" style="padding:8px; margin-bottom:0;">
+      <strong>${esc(r.buyer_name)}</strong> <span class="badge-green">Verified Buyer</span> • ${'★'.repeat(r.rating)}
+      <p class="prod-meta" style="margin-top:3px;">${esc(r.comment)}</p>
+    </div>`).join('') : `<p class="prod-meta">No reviews yet.</p>`;
+
+  if (currentUser) {
+    const { data: bought } = await db.from('orders').select('id').eq('buyer_id', currentUser.id).eq('product_id', productId).limit(1);
+    if (bought && bought.length) formWrap.classList.remove('hidden');
+  }
+}
+
+async function submitReview() {
+  if (!currentUser || !selectedProduct) return;
+  const rating = parseInt(document.getElementById('revStars').value, 10);
+  const comment = document.getElementById('revText').value.trim();
+  if (!comment) return alert('Write a short review first.');
+
+  await db.from('reviews').insert({
+    product_id: selectedProduct.id,
+    buyer_id: currentUser.id,
+    buyer_name: currentProfile ? currentProfile.full_name : 'Verified Buyer',
+    rating,
+    comment
   });
-  localStorage.setItem('jive_cart', JSON.stringify(cart));
-  updateCartBadge();
-  closeProductModal();
-  alert(`Added to cart (${chosenSize}, ${chosenColor})!`);
+  document.getElementById('revText').value = '';
+  loadProductReviews(selectedProduct.id);
 }
-
-function buyNowFromModal() {
-  addToCartFromModal();
-  openCartModal();
-}
-
-function openCartModal() {
-  const list = document.getElementById('cartItemsList');
-  if (!cart.length) {
-    list.innerHTML = `<p class="sec-sub">Your cart is empty.</p>`;
-    document.getElementById('cartTotalText').textContent = '₵0.00';
-  } else {
-    let total = 0;
-    list.innerHTML = cart.map((item, idx) => {
-      total += item.price * item.qty;
-      return `
-        <div class="card" style="display:flex; justify-content:space-between; align-items:center; padding:10px;">
-          <div>
-            <strong>${esc(item.title)}</strong>
-            <div class="prod-meta">Size: ${esc(item.size)} • Color: ${esc(item.color)}</div>
-            <div class="prod-price">₵${item.price.toFixed(2)}</div>
-          </div>
-          <button class="chip-btn secondary" onclick="removeCartItem(${idx})">✕</button>
-        </div>`;
-    }).join('');
-    document.getElementById('cartTotalText').textContent = `₵${total.toFixed(2)}`;
-  }
-  document.getElementById('cartModal').classList.remove('hidden');
-}
-
-function closeCartModal() {
-  document.getElementById('cartModal').classList.add('hidden');
-}
-
-function removeCartItem(idx) {
-  cart.splice(idx, 1);
-  localStorage.setItem('jive_cart', JSON.stringify(cart));
-  updateCartBadge();
-  openCartModal();
-}
-
-function payWithPaystack() {
-  if (!currentUser) return alert('Please sign in under Account before checking out.');
-  if (!cart.length) return alert('Your cart is empty.');
-  const city = document.getElementById('checkoutCity').value;
-  const address = document.getElementById('checkoutAddress').value.trim();
-  const phone = document.getElementById('checkoutPhone').value.trim();
-  if (!address || !phone) return alert('Please enter your delivery address and phone number.');
-
-  const totalAmount = cart.reduce((sum, i) => sum + i.price * i.qty, 0);
-  const handler = PaystackPop.setup({
-    key: PAYSTACK_PUBLIC_KEY,
-    email: currentUser.email,
-    amount: Math.round(totalAmount * 100),
-    currency: 'GHS',
-    ref: 'JIVE_' + Date.now(),
-    callback: async function(response) {
-      for (const item of cart) {
-        const fee = Number((item.price * 0.05).toFixed(2));
-        const payout = Number((item.price - fee).toFixed(2));
-        await db.from('orders').insert({
-          buyer_id: currentUser.id,
-          supplier_id: item.supplier_id,
-          product_id: item.id,
-          product_title: item.title,
-          selected_size: item.size,
-          selected_color: item.color,
-          quantity: item.qty,
-          total_amount: item.price,
-          platform_fee: fee,
-          supplier_payout: payout,
-          delivery_city: city,
-          delivery_address: address,
-          buyer_phone: phone,
-          paystack_ref: response.reference + '_' + Math.random().toString(36).slice(2, 6),
-          payment_status: 'paid',
-          order_status: 'Payment Confirmed'
-        });
-      }
-      cart = [];
-      localStorage.setItem('jive_cart', '[]');
-      updateCartBadge();
-      closeCartModal();
-      alert('Payment successful! Your order is confirmed.');
-      navTo('account');
-    }
-  });
-  handler.openIframe();
-}
-
-async function loadSuppliers() {
-  const { data } = await db.from('profiles').select('*').eq('supplier_status', 'approved');
-  const box = document.getElementById('suppliersList');
-  if (!data || !data.length) {
-    box.innerHTML = `<div class="card">No approved suppliers listed yet.</div>`;
-    return;
-  }
-  box.innerHTML = data.map(s => `
-    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
-      <div>
-        <span class="badge-green">✔ Verified Supplier</span>
-        <h3 style="margin-top:4px;">${esc(s.shop_name)}</h3>
-        <p class="prod-meta">📍 ${esc(s.city || 'Ghana')} • Payout: ${esc(s.momo_network || 'MoMo')} Verified</p>
-      </div>
-      <button class="chip-btn" onclick="filterByShop('${esc(s.shop_name)}')">View Shop</button>
-    </div>`).join('');
-}
-
-function filterByShop(shopName) {
-  navTo('home');
-  const filtered = allProducts.filter(p => p.shop_name === shopName);
-  renderProductGrid(filtered, 'productGrid');
-}
-
-async function chatWithSupplier() {
-  if (!currentUser) return alert('Please sign in first to chat with suppliers.');
-  if (!selectedProduct) return;
-  if (selectedProduct.supplier_id === currentUser.id) return alert('This is your own product listing.');
-
-  const roomId = [currentUser.id, selectedProduct.supplier_id, selectedProduct.id].sort().join('_');
-  activeChat = {
-    roomId,
-    partnerId: selectedProduct.supplier_id,
-    partnerName: selectedProduct.shop_name,
-    productId: selectedProduct.id,
-    productTitle: `${selectedProduct.title} (${chosenSize}, ${chosenColor})`,
-    productPrice: selectedProduct.price
-  };
-  closeProductModal();
-  navTo('messages');
-  openChatRoom(activeChat);
-}
-
-async function loadChatThreads() {
-  if (!currentUser) {
-    document.getElementById('chatThreadList').innerHTML = `<div class="card">Sign in to view your supplier messages.</div>`;
-    return;
-  }
-  const { data } = await db.from('messages')
-    .select('*')
-    .or(`sender_id.eq.${currentUser.id},receiver_id.eq.${currentUser.id}`)
-    .order('created_at', { ascending: false });
-
-  const rooms = {};
-  (data || []).forEach(m => { if (!rooms[m.room_id]) rooms[m.room_id] = m; });
-  const list = Object.values(rooms);
-
-  const box = document.getElementById('chatThreadList');
-  if (!list.length) {
-    box.innerHTML = `<div class="card">No messages yet. Tap "💬 Chat Supplier" on any product!</div>`;
-    return;
-  }
-  box.innerHTML = list.map(m => {
-    const partnerId = m.sender_id === currentUser.id ? m.receiver_id : m.sender_id;
-    return `
-      <div class="card" onclick="openChatRoom({roomId:'${m.room_id}', partnerId:'${partnerId}', partnerName:'Supplier Chat', productId:'${m.product_id}', productTitle:'${esc(m.product_title)}', productPrice:${m.product_price || 0}})">
-        <strong>📦 ${esc(m.product_title || 'Product Inquiry')}</strong>
-        <p class="prod-meta" style="margin-top:4px;">${esc(m.body)}</p>
-      </div>`;
-  }).join('');
-}
-
-async function openChatRoom(chatObj) {
-  activeChat = chatObj;
-  document.getElementById('chatThreadList').classList.add('hidden');
-  document.getElementById('activeChatBox').classList.remove('hidden');
-  document.getElementById('chatPartnerName').textContent = chatObj.partnerName;
-  document.getElementById('chatProductRef').textContent = `📦 ${chatObj.productTitle} — ₵${Number(chatObj.productPrice).toFixed(2)}`;
-
-  const { data } = await db.from('messages').select('*').eq('room_id', chatObj.roomId).order('created_at', { ascending: true });
-  const msgBox = document.getElementById('chatMessages');
-  msgBox.innerHTML = (data || []).map(m => `
-    <div class="msg-bubble ${m.sender_id === currentUser.id ? 'msg-mine' : 'msg-theirs'}">${esc(m.body)}</div>
-  `).join('');
-  msgBox.scrollTop = msgBox.scrollHeight;
-}
-
-function closeChat() {
-  document.getElementById('activeChatBox').classList.add('hidden');
-  document.getElementById('chatThreadList').classList.remove('hidden');
-  loadChatThreads();
-}
-
-async function sendChatMessage(e) {
-  e.preventDefault();
-  if (!activeChat || !currentUser) return;
-  const input = document.getElementById('chatInput');
-  const body = input.value.trim();
-  if (!body) return;
-  input.value = '';
-
-  await db.from('messages').insert({
-    room_id: activeChat.roomId,
-    product_id: activeChat.productId,
-    product_title: activeChat.productTitle,
-    product_price: activeChat.productPrice,
-    sender_id: currentUser.id,
-    receiver_id: activeChat.partnerId,
-    body
-  });
-  openChatRoom(activeChat);
-}
-// ==========================================
-// JIVE MARKETPLACE - APP.JS (PART 4 OF 4)
-// ==========================================
-
-function showAccountSub(tab, btn) {
-  document.querySelectorAll('.sub-panel').forEach(p => p.classList.add('hidden'));
-  document.getElementById('sub-' + tab).classList.remove('hidden');
-  document.querySelectorAll('.sub-pill').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-}
-
-async function saveStorefront(e) {
-  e.preventDefault();
-  if (!currentUser) return;
-  const updates = {
-    shop_name: document.getElementById('shopNameInput').value.trim(),
-    city: document.getElementById('shopCityInput').value,
-    momo_network: document.getElementById('momoNetworkInput').value,
-    momo_number: document.getElementById('momoNumberInput').value.trim(),
-    momo_name: document.getElementById('momoNameInput').value.trim(),
-    role: 'supplier',
-    supplier_status: 'pending'
-  };
-  const { error } = await db.from('profiles').update(updates).eq('id', currentUser.id);
-  if (error) return alert(error.message);
-  alert('Storefront & MoMo wallet saved! Status: Pending Admin Approval.');
-  await loadUserProfile();
-}
-
 async function publishProduct(e) {
   e.preventDefault();
   if (!currentProfile || currentProfile.supplier_status !== 'approved') {
@@ -624,7 +470,7 @@ async function loadBuyerOrders() {
         <span class="badge-blue">${esc(o.order_status)}</span>
       </div>
       <p class="prod-meta" style="margin-top:4px;">Size: ${esc(o.selected_size)} • Color: ${esc(o.selected_color)} • Paid: ₵${Number(o.total_amount).toFixed(2)}</p>
-      <p class="prod-meta">📍 ${esc(o.delivery_city)} — ${esc(o.delivery_address)}</p>
+      <p class="prod-meta">Delivery: ${esc(o.delivery_city)} — ${esc(o.delivery_address)}</p>
     </div>`).join('');
 }
 
@@ -641,8 +487,8 @@ async function loadSellerOrders() {
       <p class="prod-meta">Your 95% Payout: <strong>₵${Number(o.supplier_payout).toFixed(2)}</strong> • Status: ${esc(o.order_status)}</p>
       <p class="prod-meta">Deliver to: ${esc(o.delivery_city)}, ${esc(o.delivery_address)} (${esc(o.buyer_phone)})</p>
       <div style="display:flex; gap:8px; margin-top:8px;">
-        <button class="chip-btn" onclick="updateOrderStatus('${o.id}', 'Shipped')">Mark Shipped</button>
-        <button class="primary-btn-sm" onclick="updateOrderStatus('${o.id}', 'Delivered')">Mark Delivered</button>
+        <button type="button" class="chip-btn" onclick="updateOrderStatus('${o.id}', 'Shipped')">Mark Shipped</button>
+        <button type="button" class="primary-btn-sm" onclick="updateOrderStatus('${o.id}', 'Delivered')">Mark Delivered</button>
       </div>
     </div>`).join('');
 }
@@ -651,10 +497,6 @@ async function updateOrderStatus(orderId, status) {
   await db.from('orders').update({ order_status: status }).eq('id', orderId);
   loadSellerOrders();
 }
-
-// ==========================================
-// FULL ADMIN CONTROL CENTER (NO SUPABASE NEEDED)
-// ==========================================
 async function loadAdminSuppliers() {
   if (!currentProfile || currentProfile.role !== 'admin') {
     document.getElementById('adminTabBtn').classList.add('hidden');
@@ -662,7 +504,6 @@ async function loadAdminSuppliers() {
   }
   document.getElementById('adminTabBtn').classList.remove('hidden');
 
-  // 1. Load Supplier Applications
   const { data: suppliers } = await db.from('profiles').select('*').neq('supplier_status', 'none');
   const supBox = document.getElementById('adminSuppliersList');
   supBox.innerHTML = (suppliers && suppliers.length) ? suppliers.map(s => `
@@ -671,12 +512,11 @@ async function loadAdminSuppliers() {
       <p class="prod-meta">MoMo: ${esc(s.momo_network)} ${esc(s.momo_number)} (${esc(s.momo_name)})</p>
       <p class="prod-meta">Status: <strong>${esc(s.supplier_status)}</strong></p>
       <div style="display:flex; gap:8px; margin-top:8px;">
-        <button class="primary-btn-sm" onclick="setSupplierStatus('${s.id}', 'approved')">✔ Approve</button>
-        <button class="chip-btn secondary" onclick="setSupplierStatus('${s.id}', 'rejected')">✕ Reject</button>
+        <button type="button" class="primary-btn-sm" onclick="setSupplierStatus('${s.id}', 'approved')">Approve</button>
+        <button type="button" class="chip-btn secondary" onclick="setSupplierStatus('${s.id}', 'rejected')">Reject</button>
       </div>
     </div>`).join('') : `<div class="card">No supplier applications yet.</div>`;
 
-  // 2. Load Gross Sales, 5% Profit & Supplier MoMo Payouts
   const { data: orders } = await db.from('orders').select('*').order('created_at', { ascending: false });
   let gross = 0;
   let profit = 0;
@@ -695,22 +535,21 @@ async function loadAdminSuppliers() {
       <div class="card">
         <strong>${esc(o.product_title)}</strong> — <span class="badge-blue">${esc(o.order_status)}</span>
         <p class="prod-meta">Send 95% Payout: <strong>₵${Number(o.supplier_payout).toFixed(2)}</strong></p>
-        <p class="prod-meta">📲 ${esc(momoInfo)}</p>
+        <p class="prod-meta">${esc(momoInfo)}</p>
         ${o.payment_status !== 'settled'
-          ? `<button class="primary-btn-sm" style="margin-top:8px;" onclick="markPayoutSent('${o.id}')">💸 Mark MoMo Sent</button>`
-          : `<span class="badge-green" style="margin-top:6px;">✔ MoMo Payout Sent</span>`}
+          ? `<button type="button" class="primary-btn-sm" style="margin-top:8px;" onclick="markPayoutSent('${o.id}')">Mark MoMo Sent</button>`
+          : `<span class="badge-green" style="margin-top:6px;">MoMo Payout Sent</span>`}
       </div>`;
   }).join('') : `<div class="card">No orders to settle yet.</div>`;
 
-  // 3. Load Live Products for Moderation
   const prodBox = document.getElementById('adminProductsList');
   prodBox.innerHTML = (allProducts && allProducts.length) ? allProducts.map(p => `
     <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
       <div>
         <strong>${esc(p.title)}</strong>
-        <div class="prod-meta">🏪 ${esc(p.shop_name)} • ₵${Number(p.price).toFixed(2)}</div>
+        <div class="prod-meta">${esc(p.shop_name)} • ₵${Number(p.price).toFixed(2)}</div>
       </div>
-      <button class="chip-btn secondary" onclick="adminDeleteProduct('${p.id}')">🗑 Remove</button>
+      <button type="button" class="chip-btn secondary" onclick="adminDeleteProduct('${p.id}')">Remove</button>
     </div>`).join('') : `<div class="card">No live products.</div>`;
 }
 
@@ -744,40 +583,5 @@ async function adminDeleteProduct(prodId) {
   await loadProducts();
   loadAdminSuppliers();
 }
-async function loadProductReviews(productId) {
-  const box = document.getElementById('modalReviewsList');
-  const formWrap = document.getElementById('reviewFormWrap');
-  formWrap.classList.add('hidden');
-
-  const { data: revs } = await db.from('reviews').select('*').eq('product_id', productId).order('created_at', { ascending: false });
-  box.innerHTML = (revs && revs.length) ? revs.map(r => `
-    <div class="card" style="padding:8px; margin-bottom:0;">
-      <strong>${esc(r.buyer_name)}</strong> <span class="badge-green">✔ Verified Buyer</span> • ${'★'.repeat(r.rating)}
-      <p class="prod-meta" style="margin-top:3px;">${esc(r.comment)}</p>
-    </div>`).join('') : `<p class="prod-meta">No reviews yet.</p>`;
-
-  if (currentUser) {
-    const { data: bought } = await db.from('orders').select('id').eq('buyer_id', currentUser.id).eq('product_id', productId).limit(1);
-    if (bought && bought.length) formWrap.classList.remove('hidden');
-  }
-}
-
-async function submitReview() {
-  if (!currentUser || !selectedProduct) return;
-  const rating = parseInt(document.getElementById('revStars').value, 10);
-  const comment = document.getElementById('revText').value.trim();
-  if (!comment) return alert('Write a short review first.');
-
-  await db.from('reviews').insert({
-    product_id: selectedProduct.id,
-    buyer_id: currentUser.id,
-    buyer_name: currentProfile ? currentProfile.full_name : 'Verified Buyer',
-    rating,
-    comment
-  });
-  document.getElementById('revText').value = '';
-  loadProductReviews(selectedProduct.id);
-}
-
 
 initApp();

@@ -253,7 +253,8 @@ function openProductModal(id) {
   document.getElementById('mColorPills').innerHTML = colors.map((c, idx) =>
     `<button type="button" class="var-pill ${idx === 0 ? 'selected' : ''}" onclick="pickColor('${esc(c)}', this)">${esc(c)}</button>`
   ).join('');
-
+loadProductReviews(p.id);
+  
   document.getElementById('productModal').classList.remove('hidden');
 }
 
@@ -742,6 +743,40 @@ async function adminDeleteProduct(prodId) {
   await db.from('products').delete().eq('id', prodId);
   await loadProducts();
   loadAdminSuppliers();
+}
+async function loadProductReviews(productId) {
+  const box = document.getElementById('modalReviewsList');
+  const formWrap = document.getElementById('reviewFormWrap');
+  formWrap.classList.add('hidden');
+
+  const { data: revs } = await db.from('reviews').select('*').eq('product_id', productId).order('created_at', { ascending: false });
+  box.innerHTML = (revs && revs.length) ? revs.map(r => `
+    <div class="card" style="padding:8px; margin-bottom:0;">
+      <strong>${esc(r.buyer_name)}</strong> <span class="badge-green">✔ Verified Buyer</span> • ${'★'.repeat(r.rating)}
+      <p class="prod-meta" style="margin-top:3px;">${esc(r.comment)}</p>
+    </div>`).join('') : `<p class="prod-meta">No reviews yet.</p>`;
+
+  if (currentUser) {
+    const { data: bought } = await db.from('orders').select('id').eq('buyer_id', currentUser.id).eq('product_id', productId).limit(1);
+    if (bought && bought.length) formWrap.classList.remove('hidden');
+  }
+}
+
+async function submitReview() {
+  if (!currentUser || !selectedProduct) return;
+  const rating = parseInt(document.getElementById('revStars').value, 10);
+  const comment = document.getElementById('revText').value.trim();
+  if (!comment) return alert('Write a short review first.');
+
+  await db.from('reviews').insert({
+    product_id: selectedProduct.id,
+    buyer_id: currentUser.id,
+    buyer_name: currentProfile ? currentProfile.full_name : 'Verified Buyer',
+    rating,
+    comment
+  });
+  document.getElementById('revText').value = '';
+  loadProductReviews(selectedProduct.id);
 }
 
 

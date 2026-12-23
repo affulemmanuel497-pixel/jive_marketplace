@@ -1,4 +1,4 @@
-// JIVE Marketplace Core Engine
+// JIVE Marketplace Core Engine v2
 let currentUser = null;
 let currentProfile = null;
 let currentShop = null;
@@ -6,6 +6,9 @@ let allProducts = [];
 let activeCategory = "All";
 let searchQuery = "";
 let isSignupMode = false;
+let activeModalProduct = null;
+let selectedSize = "";
+let selectedColor = "";
 let cart = JSON.parse(localStorage.getItem("jive_cart") || "[]");
 
 const $ = (id) => document.getElementById(id);
@@ -22,18 +25,25 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
-window.addEventListener("load", async () => {
+window.addEventListener("load", () => {
   setTimeout(() => {
     const splash = $("splashScreen");
     if (splash) {
       splash.style.opacity = "0";
       setTimeout(() => (splash.style.display = "none"), 400);
     }
-  }, 1100);
-  await initApp();
+  }, 900);
+  waitForSupabaseAndInit();
 });
 
-async function initApp() {
+async function waitForSupabaseAndInit() {
+  if (!window.supabase) {
+    return setTimeout(waitForSupabaseAndInit, 150);
+  }
+  window.supabaseClient = window.supabase.createClient(
+    JIVE_CONFIG.SUPABASE_URL,
+    JIVE_CONFIG.SUPABASE_KEY
+  );
   bindUIEvents();
   updateCartBadge();
   await checkAuthSession();
@@ -75,6 +85,11 @@ function bindUIEvents() {
   $("createShopBtn").addEventListener("click", handleCreateShop);
   $("addProductBtn").addEventListener("click", handleAddProduct);
   $("payNowBtn").addEventListener("click", handlePaystackCheckout);
+  $("submitReviewBtn").addEventListener("click", handleSubmitReview);
+  $("aiSendBtn").addEventListener("click", handleAISend);
+  $("aiInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") handleAISend();
+  });
 }
 
 function switchView(viewId) {
@@ -89,7 +104,6 @@ function switchView(viewId) {
   if (viewId === "view-seller") loadSellerStudio();
   if (viewId === "view-account" && currentProfile?.role === "admin") loadAdminStats();
 }
-
 async function checkAuthSession() {
   const { data } = await supabaseClient.auth.getSession();
   currentUser = data?.session?.user || null;
@@ -107,6 +121,8 @@ async function checkAuthSession() {
     if (prof?.role === "admin") {
       $("adminPanelBox").style.display = "block";
       loadAdminStats();
+    } else {
+      $("adminPanelBox").style.display = "none";
     }
   } else {
     currentProfile = null;
@@ -157,7 +173,7 @@ async function handleLogout() {
 async function loadProducts() {
   const { data, error } = await supabaseClient
     .from("products")
-    .select("*, shops(shop_name, city)")
+    .select("*, shops(shop_name, city, whatsapp_number)")
     .eq("is_active", true)
     .order("created_at", { ascending: false });
 
@@ -175,6 +191,7 @@ function renderProducts() {
     const matchSearch =
       !searchQuery ||
       p.title.toLowerCase().includes(searchQuery) ||
+      (p.description || "").toLowerCase().includes(searchQuery) ||
       (p.shops?.shop_name || "").toLowerCase().includes(searchQuery);
     return matchCat && matchSearch;
   });
@@ -183,48 +200,187 @@ function renderProducts() {
   const grid = $("productGrid");
 
   if (!filtered.length) {
-    grid.innerHTML = `<div class="card-box" style="grid-column:1/-1; text-align:center; color:var(--muted);">No products listed yet. Tap <strong>Sell</strong> below to list the first item!</div>`;
+    grid.innerHTML = `<div class="card-box" style="grid-column:1/-1; text-align:center; color:var(--muted);">No products found. Tap <strong>Sell</strong> below to list an item!</div>`;
     return;
   }
 
   grid.innerHTML = filtered
     .map(
       (p) => `
-      <div class="product-card">
+      <div class="product-card" onclick="openProductModal('${p.id}')" style="cursor:pointer;">
         <img class="product-img" src="${p.image_url || "https://placeholder.com"}" alt="${p.title}" />
         <div class="product-body">
-          <div class="shop-tag">${p.shops?.shop_name || "JIVE Seller"} • ${p.shops?.city || "Ghana"}</div>
+          <div class="shop-tag">${p.shops?.shop_name || "JIVE Seller"} • ${p.stock} left</div>
           <div class="product-title">${p.title}</div>
+          ${p.description ? `<div style="font-size:0.72rem; color:var(--muted); margin-bottom:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${p.description}</div>` : ""}
           <div class="product-price">${money(p.price)}</div>
-          <button class="btn btn-primary btn-sm" onclick="addToCart('${p.id}')">Add to Cart</button>
+          <button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); openProductModal('${p.id}')">View & Buy</button>
         </div>
       </div>`
     )
     .join("");
 }
-function addToCart(productId) {
+
+async function openProductModal(productId) {
+  const p = allProducts.find((item) => item.id === productId);
+  if (!p) return;
+  activeModalProduct = p;
+  selectedSize = "";
+  selectedColor = "";
+
+  $("modalHeaderTitle").textContent = p.category;
+  $("modalProdImg").src = p.image_url || "https://placeholder.com";
+  $("modalShopName").textContent = `${p.shops?.shop_name || "JIVE Seller"} (${p.shops?.city || "Ghana"})`;
+  $("modalStockText").textContent = p.stock > 0 ? `${p.stock} in stock` : "Out of Stock";
+  $("modalProdTitle").textContent = p.title;
+  $("modalProdPrice").textContent = money(p.price);
+  $("modalProdDesc").textContent = p.description || "Verified listing on JIVE Marketplace.";
+
+  // Sizes Pills
+  const sizes = (p.sizes || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (sizes.length) {
+    $("modalSizesWrap").style.display = "block";
+    selectedSize = sizes[0];
+    $("modalSizesPills").innerHTML = sizes
+      .map((sz, i) => `<button type="button" class="opt-pill ${i === 0 ? "selected" : ""}" onclick="selectModalOption('size', '${sz}', this)">${sz}</button>`)
+      .join("");
+  } else {
+    $("modalSizesWrap").style.display = "none";
+  }
+
+  // Colors Pills
+  const colors = (p.colors || "").split(",").map((c) => c.trim()).filter(Boolean);
+  if (colors.length) {
+    $("modalColorsWrap").style.display = "block";
+    selectedColor = colors[0];
+    $("modalColorsPills").innerHTML = colors
+      .map((cl, i) => `<button type="button" class="opt-pill ${i === 0 ? "selected" : ""}" onclick="selectModalOption('color', '${cl}', this)">${cl}</button>`)
+      .join("");
+  } else {
+    $("modalColorsWrap").style.display = "none";
+  }
+
+  // WhatsApp Seller Link
+  const waNum = (p.shops?.whatsapp_number || "").replace(/\D/g, "").replace(/^0/, "233");
+  const waMsg = encodeURIComponent(`Hello ${p.shops?.shop_name || ""}, I saw "${p.title}" (${money(p.price)}) on JIVE Marketplace.`);
+  $("modalWhatsAppBtn").href = waNum ? `https://wa.me{waNum}?text=${waMsg}` : "#";
+
+  $("modalAddCartBtn").disabled = p.stock <= 0;
+  $("modalAddCartBtn").textContent = p.stock > 0 ? "Add to Cart" : "Out of Stock";
+  $("modalAddCartBtn").onclick = () => addToCart(p.id, selectedSize, selectedColor);
+
+  $("productDetailModal").classList.add("open");
+  await loadProductReviews(p.id);
+}
+
+function selectModalOption(type, val, btn) {
+  if (type === "size") selectedSize = val;
+  if (type === "color") selectedColor = val;
+  btn.parentElement.querySelectorAll(".opt-pill").forEach((el) => el.classList.remove("selected"));
+  btn.classList.add("selected");
+}
+
+function closeProductModal() {
+  $("productDetailModal").classList.remove("open");
+  activeModalProduct = null;
+}
+
+async function loadProductReviews(productId) {
+  const list = $("modalReviewsList");
+  list.innerHTML = `<div style="font-size:0.8rem; color:var(--muted);">Loading reviews...</div>`;
+  const { data } = await supabaseClient
+    .from("reviews")
+    .select("*, profiles(full_name)")
+    .eq("product_id", productId)
+    .order("created_at", { ascending: false });
+
+  if (!data?.length) {
+    list.innerHTML = `<div style="font-size:0.82rem; color:var(--muted);">No reviews yet. Be the first to review this item!</div>`;
+    return;
+  }
+
+  list.innerHTML = data
+    .map(
+      (r) => `
+      <div class="review-item">
+        <div style="display:flex; justify-content:space-between; font-size:0.8rem;">
+          <strong>${r.profiles?.full_name || "JIVE Buyer"}</strong>
+          <span style="color:#f4b400;">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>
+        </div>
+        <div style="font-size:0.84rem; margin-top:4px;">${r.comment || ""}</div>
+      </div>`
+    )
+    .join("");
+}
+
+async function handleSubmitReview() {
+  if (!currentUser) return showToast("Please sign in first to leave a review");
+  if (!activeModalProduct) return;
+  const rating = parseInt($("reviewRating").value, 10);
+  const comment = $("reviewComment").value.trim();
+  if (!comment) return showToast("Write a short review comment first");
+
+  const { error } = await supabaseClient.from("reviews").insert({
+    product_id: activeModalProduct.id,
+    buyer_id: currentUser.id,
+    rating,
+    comment
+  });
+  if (error) return showToast(error.message);
+  $("reviewComment").value = "";
+  showToast("Review posted!");
+  await loadProductReviews(activeModalProduct.id);
+}
+function addToCart(productId, size = "", color = "") {
   const product = allProducts.find((p) => p.id === productId);
   if (!product) return;
-  const existing = cart.find((item) => item.id === productId);
+  if (product.stock <= 0) return showToast("Sorry, this item is out of stock");
+
+  const variantKey = `${productId}_${size}_${color}`;
+  const totalInCart = cart
+    .filter((item) => item.id === productId)
+    .reduce((sum, item) => sum + item.qty, 0);
+
+  if (totalInCart + 1 > product.stock) {
+    return showToast(`Only ${product.stock} available in stock!`);
+  }
+
+  const existing = cart.find((item) => item.variantKey === variantKey);
   if (existing) {
     existing.qty += 1;
   } else {
     cart.push({
+      variantKey,
       id: product.id,
       shop_id: product.shop_id,
       shop_name: product.shops?.shop_name || "JIVE Seller",
       title: product.title,
+      size,
+      color,
       price: Number(product.price),
       qty: 1
     });
   }
   saveCart();
+  closeProductModal();
   showToast(`Added ${product.title} to cart`);
 }
 
 function changeCartQty(index, delta) {
-  cart[index].qty += delta;
-  if (cart[index].qty <= 0) cart.splice(index, 1);
+  const item = cart[index];
+  if (!item) return;
+  if (delta > 0) {
+    const product = allProducts.find((p) => p.id === item.id);
+    const maxStock = product ? product.stock : item.qty;
+    const totalInCart = cart
+      .filter((c) => c.id === item.id)
+      .reduce((sum, c) => sum + c.qty, 0);
+    if (totalInCart + 1 > maxStock) {
+      return showToast(`Maximum available stock is ${maxStock}`);
+    }
+  }
+  item.qty += delta;
+  if (item.qty <= 0) cart.splice(index, 1);
   saveCart();
   renderCart();
 }
@@ -255,10 +411,11 @@ function renderCart() {
     .map((item, idx) => {
       const sub = item.price * item.qty;
       total += sub;
+      const variantLabel = [item.size, item.color].filter(Boolean).join(" • ");
       return `
       <div class="list-row">
         <div>
-          <div style="font-weight:700; font-size:0.9rem;">${item.title}</div>
+          <div style="font-weight:700; font-size:0.9rem;">${item.title} ${variantLabel ? `(${variantLabel})` : ""}</div>
           <div style="font-size:0.75rem; color:var(--muted);">${item.shop_name} • ${money(item.price)} each</div>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
@@ -283,11 +440,12 @@ async function handlePaystackCheckout() {
   const city = $("deliveryCity").value;
   const phone = $("buyerPhone").value.trim();
   if (!address || !phone) return showToast("Enter delivery address and phone number");
+  if (!window.PaystackPop) return showToast("Payment SDK loading—wait 2 seconds and tap again");
 
   const totalAmount = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const ref = "JIVE_" + Date.now();
 
-  const handler = PaystackPop.setup({
+  const handler = window.PaystackPop.setup({
     key: JIVE_CONFIG.PAYSTACK_PUBLIC_KEY,
     email: currentUser.email,
     amount: Math.round(totalAmount * 100),
@@ -330,8 +488,18 @@ async function recordPaidOrder(totalAmount, city, address, phone, reference) {
   }));
 
   await supabaseClient.from("order_items").insert(itemsPayload);
+
+  for (const item of cart) {
+    const prod = allProducts.find((p) => p.id === item.id);
+    if (prod) {
+      const nextStock = Math.max(0, prod.stock - item.qty);
+      await supabaseClient.from("products").update({ stock: nextStock }).eq("id", item.id);
+    }
+  }
+
   cart = [];
   saveCart();
+  await loadProducts();
   showToast("Payment successful! Order placed.");
   switchView("view-orders");
 }
@@ -470,6 +638,9 @@ async function handleAddProduct() {
   if (!currentShop) return;
   const title = $("prodTitle").value.trim();
   const category = $("prodCategory").value;
+  const description = $("prodDesc").value.trim();
+  const sizes = $("prodSizes").value.trim();
+  const colors = $("prodColors").value.trim();
   const price = parseFloat($("prodPrice").value);
   const stock = parseInt($("prodStock").value, 10) || 1;
   const file = $("prodImageFile").files[0];
@@ -494,6 +665,9 @@ async function handleAddProduct() {
     shop_id: currentShop.id,
     title,
     category,
+    description,
+    sizes,
+    colors,
     price,
     stock,
     image_url: imageUrl
@@ -504,6 +678,9 @@ async function handleAddProduct() {
 
   if (error) return showToast(error.message);
   $("prodTitle").value = "";
+  $("prodDesc").value = "";
+  $("prodSizes").value = "";
+  $("prodColors").value = "";
   $("prodPrice").value = "";
   $("prodImageFile").value = "";
   showToast("Product published to JIVE!");
@@ -522,4 +699,61 @@ async function loadAdminStats() {
   const gross = (data || []).reduce((s, o) => s + Number(o.total_amount), 0);
   $("adminGrossSales").textContent = money(gross);
   $("adminCommission").textContent = money(gross * JIVE_CONFIG.PLATFORM_COMMISSION_RATE);
+}
+
+function askQuickAI(question) {
+  $("aiInput").value = question;
+  handleAISend();
+}
+
+async function handleAISend() {
+  const input = $("aiInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+
+  const chat = $("aiChatBox");
+  chat.innerHTML += `<div class="msg-bubble msg-user">${text}</div>`;
+  const q = text.toLowerCase();
+
+  let reply = "";
+  if (q.includes("order") || q.includes("track")) {
+    if (!currentUser) {
+      reply = "Please sign in under the <strong>Account</strong> tab first so I can check your live orders.";
+    } else {
+      const { data } = await supabaseClient
+        .from("orders")
+        .select("id, total_amount, payment_status, delivery_city")
+        .eq("buyer_id", currentUser.id)
+        .order("created_at", { ascending: false })
+        .limit(3);
+      reply = data?.length
+        ? `You have ${data.length} recent order(s):<br>` +
+          data.map((o) => `• <strong>#${o.id.slice(0, 6).toUpperCase()}</strong> (${money(o.total_amount)}) — ${o.payment_status} to ${o.delivery_city}`).join("<br>")
+        : "You don't have any orders yet. Tap <strong>Home</strong> to browse available items!";
+    }
+  } else if (q.includes("pay") || q.includes("momo") || q.includes("checkout")) {
+    reply = "Paying on JIVE is fast and safe:<br>1. Open any product and tap <strong>Add to Cart</strong>.<br>2. Go to <strong>Cart</strong>, enter your delivery city & address.<br>3. Tap <strong>Pay Now with MoMo / Card</strong> to pay via MTN MoMo, Telecel Cash, AT Money, or Visa/Mastercard.";
+  } else if (q.includes("sell") || q.includes("shop")) {
+    reply = "To sell on JIVE:<br>1. Sign in under <strong>Account</strong>.<br>2. Tap <strong>Sell</strong> on the bottom bar and create your shop.<br>3. Add your product photos, sizes, colors, stock, and price—your listing goes live immediately!";
+  } else {
+    const matches = allProducts.filter(
+      (p) =>
+        q.includes("find") ||
+        q.includes("show") ||
+        p.title.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+    const listToShow = matches.length ? matches.slice(0, 4) : allProducts.slice(0, 4);
+    reply = listToShow.length
+      ? `Here are live items on JIVE right now:<br>` +
+        listToShow
+          .map((p) => `• <strong>${p.title}</strong> — ${money(p.price)} (${p.stock} left)`)
+          .join("<br>") +
+        `<br><br>Tap <strong>Home</strong> and select any item to pick sizes, colors, or read reviews!`
+      : "No items are listed yet—tap <strong>Sell</strong> to add the first product!";
+  }
+
+  chat.innerHTML += `<div class="msg-bubble msg-ai">${reply}</div>`;
+  chat.scrollTop = chat.scrollHeight;
 }

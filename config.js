@@ -5,11 +5,5 @@ const JIVE_CONFIG = {
   PAYSTACK_PUBLIC_KEY: "pk_test_6681b97aef3e5b87485382aaa85b396623cff8e3",
   CURRENCY: "GHS",
   CURRENCY_SYMBOL: "₵",
-  PLATFORM_COMMISSION_RATE: 0.05 // 5% platform fee per sale
+  PLATFORM_COMMISSION_RATE: 0.05
 };
-
-// Initialize Supabase Client
-const supabaseClient = window.supabase.createClient(
-  JIVE_CONFIG.SUPABASE_URL,
-  JIVE_CONFIG.SUPABASE_KEY
-);

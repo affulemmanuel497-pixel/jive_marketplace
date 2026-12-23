@@ -1,0 +1,18 @@
+{
+  "name": "JIVE Multi-Vendor Marketplace",
+  "short_name": "JIVE",
+  "description": "Buy and sell locally across Ghana with Mobile Money & Card checkout.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b3d2e",
+  "theme_color": "#0b3d2e",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "https://flaticon.com",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

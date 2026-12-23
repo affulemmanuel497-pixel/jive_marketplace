@@ -316,3 +316,142 @@ body {
   display: none;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
 }
+/* Full-Screen Product Details Modal */
+.full-modal {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 500;
+  overflow-y: auto;
+  display: none;
+  max-width: 480px;
+  margin: 0 auto;
+  padding-bottom: 85px;
+}
+.full-modal.open { display: block; }
+.modal-topbar {
+  background: var(--primary);
+  color: #fff;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.back-btn {
+  background: rgba(255,255,255,0.18);
+  border: none;
+  color: #fff;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.modal-hero-img {
+  width: 100%;
+  height: 290px;
+  object-fit: cover;
+  background: #e9efec;
+}
+.option-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.opt-pill {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.opt-pill.selected {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+.review-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.review-item:last-child { border-bottom: none; }
+
+/* Jive AI Assistant */
+.ai-banner {
+  background: linear-gradient(135deg, #0b3d2e, #145a44);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.ai-status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #34a853;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.ai-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ai-quick-btn {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.ai-chat-box {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 12px;
+  min-height: 240px;
+  max-height: 340px;
+  overflow-y: auto;
+  box-shadow: var(--shadow);
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.msg-bubble {
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  max-width: 86%;
+}
+.msg-ai {
+  background: #eef4f1;
+  color: var(--text);
+  align-self: flex-start;
+}
+.msg-user {
+  background: var(--primary);
+  color: #fff;
+  align-self: flex-end;
+}
+.ai-input-row {
+  display: flex;
+  gap: 8px;
+}
+.ai-input-row input {
+  flex: 1;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #fff;
+}

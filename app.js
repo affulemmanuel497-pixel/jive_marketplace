@@ -1,5 +1,5 @@
 // ==========================================
-// JIVE MARKETPLACE - APP.JS (PART 1 OF 3)
+// JIVE MARKETPLACE - APP.JS (PART 1 OF 4)
 // ==========================================
 let db = null;
 let currentUser = null;
@@ -17,7 +17,6 @@ function esc(str) {
   return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 }
 
-// Bulletproof dynamic script loader (prevents URL truncation)
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -28,7 +27,15 @@ function loadScript(src) {
   });
 }
 
-// Theme Init
+async function getDb() {
+  if (db) return db;
+  if (!window.supabase || !window.supabase.createClient) {
+    await loadScript('https://' + 'cdn.jsdelivr.net' + '/npm/@supabase/supabase-js@2');
+  }
+  db = window.supabase.createClient(JIVE_CONFIG.SUPABASE_URL, JIVE_CONFIG.SUPABASE_KEY);
+  return db;
+}
+
 if (localStorage.getItem('jive_theme') === 'dark') {
   document.body.classList.add('dark-mode');
   document.getElementById('themeBtn').textContent = '☀️';
@@ -59,22 +66,13 @@ function navTo(viewId, btnEl) {
 
 async function initApp() {
   updateCartBadge();
+  filterProducts();
   const fb = document.getElementById('authFeedback');
   try {
-    if (!window.supabase || !window.supabase.createClient) {
-      await loadScript('https://' + 'unpkg.com' + '/@supabase/supabase-js@2/dist/umd/supabase.js');
-    }
+    await getDb();
     if (!window.PaystackPop) {
-      await loadScript('https://' + 'js.paystack.co' + '/v1/inline.js');
+      loadScript('https://' + 'js.paystack.co' + '/v1/inline.js');
     }
-    const sbUrl = window.SUPABASE_URL || (typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : '');
-    const sbKey = window.SUPABASE_ANON_KEY || (typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY : '');
-    if (!sbUrl || !sbKey) {
-      if (fb) fb.textContent = 'Missing Supabase keys in config.js';
-      return;
-    }
-    db = window.supabase.createClient(sbUrl, sbKey);
-
     const { data: { session } } = await db.auth.getSession();
     if (session && session.user) {
       currentUser = session.user;
@@ -82,10 +80,9 @@ async function initApp() {
     }
     await loadProducts();
   } catch (err) {
-    if (fb) fb.textContent = 'Server error: ' + err.message;
+    if (fb) fb.textContent = 'Connection error: ' + err.message;
   }
 }
-
 
 async function loadUserProfile() {
   if (!db || !currentUser) return;
@@ -123,6 +120,9 @@ async function loadUserProfile() {
     }
   }
 }
+// ==========================================
+// JIVE MARKETPLACE - APP.JS (PART 2 OF 4)
+// ==========================================
 
 function toggleAuthMode() {
   isSignUpMode = !isSignUpMode;
@@ -135,44 +135,45 @@ function toggleAuthMode() {
 
 async function handleAuth(e) {
   e.preventDefault();
-  if (!db) return alert('Still connecting to server, please try again in 2 seconds.');
   const fb = document.getElementById('authFeedback');
   const btn = document.getElementById('authSubmitBtn');
-  const email = document.getElementById('authEmail').value.trim();
-  const password = document.getElementById('authPassword').value;
-  const fullName = document.getElementById('authName').value.trim() || 'JIVE User';
-
   btn.disabled = true;
-  fb.textContent = isSignUpMode ? 'Creating your account...' : 'Signing you in...';
+  fb.textContent = 'Connecting to JIVE...';
 
-  if (isSignUpMode) {
-    const { data, error } = await db.auth.signUp({ email, password });
-    btn.disabled = false;
-    if (error) {
-      fb.textContent = error.message;
-      return;
-    }
-    if (data.user) {
-      await db.from('profiles').insert({ id: data.user.id, full_name: fullName, email, role: 'buyer' });
-      if (!data.session) {
-        fb.textContent = 'Account created! Please sign in now.';
-        toggleAuthMode();
-        return;
+  try {
+    await getDb();
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value;
+    const fullName = document.getElementById('authName').value.trim() || 'JIVE User';
+
+    if (isSignUpMode) {
+      fb.textContent = 'Creating account...';
+      const { data, error } = await db.auth.signUp({ email, password });
+      btn.disabled = false;
+      if (error) { fb.textContent = error.message; return; }
+      if (data.user) {
+        await db.from('profiles').insert({ id: data.user.id, full_name: fullName, email, role: 'buyer' });
+        if (!data.session) {
+          fb.textContent = 'Account created! Tap Sign In below.';
+          toggleAuthMode();
+          return;
+        }
+        currentUser = data.user;
+        fb.textContent = '';
+        await loadUserProfile();
       }
+    } else {
+      fb.textContent = 'Signing in...';
+      const { data, error } = await db.auth.signInWithPassword({ email, password });
+      btn.disabled = false;
+      if (error) { fb.textContent = error.message; return; }
       currentUser = data.user;
       fb.textContent = '';
       await loadUserProfile();
     }
-  } else {
-    const { data, error } = await db.auth.signInWithPassword({ email, password });
+  } catch (err) {
     btn.disabled = false;
-    if (error) {
-      fb.textContent = error.message;
-      return;
-    }
-    currentUser = data.user;
-    fb.textContent = '';
-    await loadUserProfile();
+    fb.textContent = 'Error: ' + err.message;
   }
 }
 
@@ -208,12 +209,8 @@ async function uploadAvatar(e) {
   alert('Profile photo updated!');
 }
 
-// ==========================================
-// JIVE MARKETPLACE - APP.JS (PART 2 OF 3)
-// ==========================================
-
 async function loadProducts() {
-  if (!db) return;
+  await getDb();
   const { data } = await db.from('products').select('*').order('created_at', { ascending: false });
   allProducts = data || [];
   filterProducts();
@@ -269,7 +266,7 @@ function filterProducts() {
 function renderProductGrid(items, containerId) {
   const grid = document.getElementById(containerId);
   if (!items.length) {
-    grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center;">No products listed yet. Open <strong>Account → Seller Studio</strong> to post your first product!</div>`;
+    grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center;">No products listed yet. Sign in under <strong>Account → Seller Studio</strong> to post your first product!</div>`;
     return;
   }
   grid.innerHTML = items.map(p => {
@@ -288,6 +285,9 @@ function renderProductGrid(items, containerId) {
       </div>`;
   }).join('');
 }
+// ==========================================
+// JIVE MARKETPLACE - APP.JS (PART 3 OF 4)
+// ==========================================
 
 function openProductModal(id) {
   const p = allProducts.find(x => x.id === id);
@@ -344,7 +344,6 @@ function pickColor(val, el) {
   el.classList.add('selected');
 }
 
-// Alibaba-Style Wishlist
 async function toggleWishlistCurrent() {
   if (!currentUser) return alert('Please sign in under Account first to save items.');
   if (!selectedProduct) return;
@@ -393,7 +392,6 @@ async function removeWishlistItem(wishId) {
   loadWishlist();
 }
 
-// Verified Buyer Reviews
 async function loadProductReviews(productId) {
   const box = document.getElementById('modalReviewsList');
   const formWrap = document.getElementById('reviewFormWrap');
@@ -428,6 +426,275 @@ async function submitReview() {
   document.getElementById('revText').value = '';
   loadProductReviews(selectedProduct.id);
 }
+
+function updateCartBadge() {
+  document.getElementById('cartCount').textContent = cart.reduce((sum, i) => sum + i.qty, 0);
+}
+
+function addToCartFromModal() {
+  if (!selectedProduct) return;
+  cart.push({
+    id: selectedProduct.id,
+    supplier_id: selectedProduct.supplier_id,
+    title: selectedProduct.title,
+    price: Number(selectedProduct.price),
+    size: chosenSize,
+    color: chosenColor,
+    qty: 1
+  });
+  localStorage.setItem('jive_cart', JSON.stringify(cart));
+  updateCartBadge();
+  closeProductModal();
+  alert(`Added to cart (${chosenSize}, ${chosenColor})!`);
+}
+
+function buyNowFromModal() {
+  addToCartFromModal();
+  openCartModal();
+}
+// ==========================================
+// JIVE MARKETPLACE - APP.JS (PART 4 OF 4)
+// ==========================================
+
+function openCartModal() {
+  const list = document.getElementById('cartItemsList');
+  if (!cart.length) {
+    list.innerHTML = `<p class="sec-sub">Your cart is empty.</p>`;
+    document.getElementById('cartTotalText').textContent = '₵0.00';
+  } else {
+    let total = 0;
+    list.innerHTML = cart.map((item, idx) => {
+      total += item.price * item.qty;
+      return `
+        <div class="card" style="display:flex; justify-content:space-between; align-items:center; padding:10px;">
+          <div>
+            <strong>${esc(item.title)}</strong>
+            <div class="prod-meta">Size: ${esc(item.size)} • Color: ${esc(item.color)}</div>
+            <div class="prod-price">₵${item.price.toFixed(2)}</div>
+          </div>
+          <button type="button" class="chip-btn secondary" onclick="removeCartItem(${idx})">Remove</button>
+        </div>`;
+    }).join('');
+    document.getElementById('cartTotalText').textContent = `₵${total.toFixed(2)}`;
+  }
+  document.getElementById('cartModal').classList.remove('hidden');
+}
+
+function closeCartModal() {
+  document.getElementById('cartModal').classList.add('hidden');
+}
+
+function removeCartItem(idx) {
+  cart.splice(idx, 1);
+  localStorage.setItem('jive_cart', JSON.stringify(cart));
+  updateCartBadge();
+  openCartModal();
+}
+
+function payWithPaystack() {
+  if (!currentUser) return alert('Please sign in under Account before checking out.');
+  if (!cart.length) return alert('Your cart is empty.');
+  if (!window.PaystackPop) return alert('Paystack is loading, please tap again.');
+
+  const city = document.getElementById('checkoutCity').value;
+  const address = document.getElementById('checkoutAddress').value.trim();
+  const phone = document.getElementById('checkoutPhone').value.trim();
+  if (!address || !phone) return alert('Please enter your delivery address and phone number.');
+
+  const totalAmount = cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+  const handler = PaystackPop.setup({
+    key: JIVE_CONFIG.PAYSTACK_PUBLIC_KEY,
+    email: currentUser.email,
+    amount: Math.round(totalAmount * 100),
+    currency: 'GHS',
+    ref: 'JIVE_' + Date.now(),
+    callback: async function(response) {
+      for (const item of cart) {
+        const fee = Number((item.price * 0.05).toFixed(2));
+        const payout = Number((item.price - fee).toFixed(2));
+        await db.from('orders').insert({
+          buyer_id: currentUser.id,
+          supplier_id: item.supplier_id,
+          product_id: item.id,
+          product_title: item.title,
+          selected_size: item.size,
+          selected_color: item.color,
+          quantity: item.qty,
+          total_amount: item.price,
+          platform_fee: fee,
+          supplier_payout: payout,
+          delivery_city: city,
+          delivery_address: address,
+          buyer_phone: phone,
+          paystack_ref: response.reference + '_' + Math.random().toString(36).slice(2, 6),
+          payment_status: 'paid',
+          order_status: 'Payment Confirmed'
+        });
+      }
+      cart = [];
+      localStorage.setItem('jive_cart', '[]');
+      updateCartBadge();
+      closeCartModal();
+      alert('Payment successful! Your order is confirmed.');
+      navTo('account');
+    }
+  });
+  handler.openIframe();
+}
+
+async function loadSuppliers() {
+  const { data } = await db.from('profiles').select('*').eq('supplier_status', 'approved');
+  const box = document.getElementById('suppliersList');
+  if (!data || !data.length) {
+    box.innerHTML = `<div class="card">No approved suppliers listed yet.</div>`;
+    return;
+  }
+  box.innerHTML = data.map(s => `
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <span class="badge-green">Verified Supplier</span>
+        <h3 style="margin-top:4px;">${esc(s.shop_name)}</h3>
+        <p class="prod-meta">${esc(s.city || 'Ghana')} • ${esc(s.momo_network || 'MoMo')} Verified</p>
+      </div>
+      <button type="button" class="chip-btn" onclick="filterByShop('${esc(s.shop_name)}')">View Shop</button>
+    </div>`).join('');
+}
+
+function filterByShop(shopName) {
+  navTo('home');
+  const filtered = allProducts.filter(p => p.shop_name === shopName);
+  renderProductGrid(filtered, 'productGrid');
+}
+
+async function chatWithSupplier() {
+  if (!currentUser) return alert('Please sign in first to chat with sellers.');
+  if (!selectedProduct) return;
+  if (selectedProduct.supplier_id === currentUser.id) return alert('This is your own product listing.');
+
+  const roomId = [currentUser.id, selectedProduct.supplier_id, selectedProduct.id].sort().join('_');
+  activeChat = {
+    roomId,
+    partnerId: selectedProduct.supplier_id,
+    partnerName: selectedProduct.shop_name,
+    productId: selectedProduct.id,
+    productTitle: `${selectedProduct.title} (${chosenSize}, ${chosenColor})`,
+    productPrice: selectedProduct.price
+  };
+  closeProductModal();
+  navTo('messages');
+  openChatRoom(activeChat);
+}
+
+async function loadChatThreads() {
+  const box = document.getElementById('chatThreadList');
+  if (!currentUser) {
+    box.innerHTML = `<div class="card">Sign in under Account to view messages.</div>`;
+    return;
+  }
+  const { data } = await db.from('messages')
+    .select('*')
+    .or(`sender_id.eq.${currentUser.id},receiver_id.eq.${currentUser.id}`)
+    .order('created_at', { ascending: false });
+
+  const rooms = {};
+  (data || []).forEach(m => { if (!rooms[m.room_id]) rooms[m.room_id] = m; });
+  const list = Object.values(rooms);
+
+  if (!list.length) {
+    box.innerHTML = `<div class="card">No messages yet. Tap <strong>Chat Seller</strong> on any product!</div>`;
+    return;
+  }
+  box.innerHTML = list.map(m => {
+    const partnerId = m.sender_id === currentUser.id ? m.receiver_id : m.sender_id;
+    return `
+      <div class="card" onclick="openChatRoom({roomId:'${m.room_id}', partnerId:'${partnerId}', partnerName:'Supplier Chat', productId:'${m.product_id}', productTitle:'${esc(m.product_title)}', productPrice:${m.product_price || 0}})">
+        <strong>${esc(m.product_title || 'Product Inquiry')}</strong>
+        <p class="prod-meta" style="margin-top:4px;">${esc(m.body)}</p>
+      </div>`;
+  }).join('');
+}
+
+async function openChatRoom(chatObj) {
+  activeChat = chatObj;
+  document.getElementById('chatThreadList').classList.add('hidden');
+  document.getElementById('activeChatBox').classList.remove('hidden');
+  document.getElementById('chatPartnerName').textContent = chatObj.partnerName;
+  document.getElementById('chatProductRef').textContent = `${chatObj.productTitle} — ₵${Number(chatObj.productPrice).toFixed(2)}`;
+
+  const { data } = await db.from('messages').select('*').eq('room_id', chatObj.roomId).order('created_at', { ascending: true });
+  const msgBox = document.getElementById('chatMessages');
+  msgBox.innerHTML = (data || []).map(m => `
+    <div class="msg-bubble ${m.sender_id === currentUser.id ? 'msg-mine' : 'msg-theirs'}">${esc(m.body)}</div>
+  `).join('');
+  msgBox.scrollTop = msgBox.scrollHeight;
+}
+
+function closeChat() {
+  document.getElementById('activeChatBox').classList.add('hidden');
+  document.getElementById('chatThreadList').classList.remove('hidden');
+  loadChatThreads();
+}
+
+async function sendChatMessage(e) {
+  e.preventDefault();
+  if (!activeChat || !currentUser) return;
+  const input = document.getElementById('chatInput');
+  const body = input.value.trim();
+  if (!body) return;
+  input.value = '';
+
+  await db.from('messages').insert({
+    room_id: activeChat.roomId,
+    product_id: activeChat.productId,
+    product_title: activeChat.productTitle,
+    product_price: activeChat.productPrice,
+    sender_id: currentUser.id,
+    receiver_id: activeChat.partnerId,
+    body
+  });
+  openChatRoom(activeChat);
+}
+
+function showAccountSub(tab, btn) {
+  document.querySelectorAll('.sub-panel').forEach(p => p.classList.add('hidden'));
+  document.getElementById('sub-' + tab).classList.remove('hidden');
+  document.querySelectorAll('.sub-pill').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function saveStorefront(e) {
+  e.preventDefault();
+  if (!currentUser) return;
+  const updates = {
+    shop_name: document.getElementById('shopNameInput').value.trim(),
+    city: document.getElementById('shopCityInput').value,
+    momo_network: document.getElementById('momoNetworkInput').value,
+    momo_number: document.getElementById('momoNumberInput').value.trim(),
+    momo_name: document.getElementById('momoNameInput').value.trim(),
+    role: 'supplier',
+    supplier_status: 'pending'
+  };
+  const { error } = await db.from('profiles').update(updates).eq('id', currentUser.id);
+  if (error) return alert(error.message);
+  alert('Storefront & MoMo wallet saved! Status: Pending Admin Approval.');
+  await loadUserProfile();
+}
+// ==========================================
+// JIVE MARKETPLACE - APP.JS (PART 5 OF 5)
+// ==========================================
+
+function togglePasswordView() {
+  const pwd = document.getElementById('authPassword');
+  const btn = document.getElementById('togglePwdBtn');
+  if (pwd.type === 'password') {
+    pwd.type = 'text';
+    btn.textContent = 'Hide';
+  } else {
+    pwd.type = 'password';
+    btn.textContent = 'Show';
+  }
+}
+
 async function publishProduct(e) {
   e.preventDefault();
   if (!currentProfile || currentProfile.supplier_status !== 'approved') {
@@ -437,9 +704,7 @@ async function publishProduct(e) {
   if (!files.length) return alert('Select at least 1 product photo.');
 
   const images = [];
-  for (const f of files) {
-    images.push(await compressImage(f, 700));
-  }
+  for (const f of files) images.push(await compressImage(f, 700));
 
   const sizes = document.getElementById('pSizes').value.split(',').map(s => s.trim()).filter(Boolean);
   const colors = document.getElementById('pColors').value.split(',').map(c => c.trim()).filter(Boolean);
@@ -467,29 +732,21 @@ async function publishProduct(e) {
 async function loadBuyerOrders() {
   const { data } = await db.from('orders').select('*').eq('buyer_id', currentUser.id).order('created_at', { ascending: false });
   const box = document.getElementById('buyerOrdersList');
-  if (!data || !data.length) {
-    box.innerHTML = `<div class="card">No orders placed yet.</div>`;
-    return;
-  }
-  box.innerHTML = data.map(o => `
+  box.innerHTML = (data && data.length) ? data.map(o => `
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <strong>${esc(o.product_title)}</strong>
         <span class="badge-blue">${esc(o.order_status)}</span>
       </div>
       <p class="prod-meta" style="margin-top:4px;">Size: ${esc(o.selected_size)} • Color: ${esc(o.selected_color)} • Paid: ₵${Number(o.total_amount).toFixed(2)}</p>
-      <p class="prod-meta">Delivery: ${esc(o.delivery_city)} — ${esc(o.delivery_address)}</p>
-    </div>`).join('');
+      <p class="prod-meta">${esc(o.delivery_city)} — ${esc(o.delivery_address)}</p>
+    </div>`).join('') : `<div class="card">No orders placed yet.</div>`;
 }
 
 async function loadSellerOrders() {
   const { data } = await db.from('orders').select('*').eq('supplier_id', currentUser.id).order('created_at', { ascending: false });
   const box = document.getElementById('sellerOrdersList');
-  if (!data || !data.length) {
-    box.innerHTML = `<div class="card">No incoming shop orders yet.</div>`;
-    return;
-  }
-  box.innerHTML = data.map(o => `
+  box.innerHTML = (data && data.length) ? data.map(o => `
     <div class="card">
       <strong>${esc(o.product_title)} (${esc(o.selected_size)}, ${esc(o.selected_color)})</strong>
       <p class="prod-meta">Your 95% Payout: <strong>₵${Number(o.supplier_payout).toFixed(2)}</strong> • Status: ${esc(o.order_status)}</p>
@@ -498,13 +755,14 @@ async function loadSellerOrders() {
         <button type="button" class="chip-btn" onclick="updateOrderStatus('${o.id}', 'Shipped')">Mark Shipped</button>
         <button type="button" class="primary-btn-sm" onclick="updateOrderStatus('${o.id}', 'Delivered')">Mark Delivered</button>
       </div>
-    </div>`).join('');
+    </div>`).join('') : `<div class="card">No incoming shop orders yet.</div>`;
 }
 
 async function updateOrderStatus(orderId, status) {
   await db.from('orders').update({ order_status: status }).eq('id', orderId);
   loadSellerOrders();
 }
+
 async function loadAdminSuppliers() {
   if (!currentProfile || currentProfile.role !== 'admin') {
     document.getElementById('adminTabBtn').classList.add('hidden');
@@ -593,3 +851,4 @@ async function adminDeleteProduct(prodId) {
 }
 
 initApp();
+

@@ -270,7 +270,9 @@ function renderProductGrid(items, containerId) {
     return;
   }
   grid.innerHTML = items.map(p => {
-    const img = (p.images && p.images[0]) ? p.images[0] : 'https://placehold.co';
+        const fallbackImg = "data:image/svg+xml;utf8,<svg xmlns='http://w3.org' width='300' height='300'><rect width='100%' height='100%' fill='%23e2e8f0'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='%2364748b' font-family='sans-serif' font-size='20' font-weight='bold'>JIVE</text></svg>";
+    const img = (p.images && p.images[0]) ? p.images[0] : (p.image_url || fallbackImg);
+    
     return `
       <div class="prod-card" onclick="openProductModal('${p.id}')">
         <div class="prod-img-wrap">

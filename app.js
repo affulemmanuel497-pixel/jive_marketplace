@@ -292,7 +292,8 @@ function renderProductGrid(items, containerId) {
 // ==========================================
 
 function openProductModal(id) {
-  const p = allProducts.find(x => x.id === id);
+    const p = allProducts.find(x => String(x.id) === String(id));
+  
   if (!p) return;
   selectedProduct = p;
 
@@ -748,7 +749,22 @@ async function loadBuyerOrders() {
 async function loadSellerOrders() {
   const { data } = await db.from('orders').select('*').eq('supplier_id', currentUser.id).order('created_at', { ascending: false });
   const box = document.getElementById('sellerOrdersList');
-  box.innerHTML = (data && data.length) ? data.map(o => `
+  const orders = data || [];
+  const totalEarned = orders.reduce((sum, o) => sum + Number(o.supplier_payout || 0), 0);
+
+  const summaryHtml = `
+    <div class="seller-stat-bar">
+      <div class="card" style="margin-bottom:0; text-align:center;">
+        <div class="prod-meta">Shop Orders</div>
+        <div class="price-lg">${orders.length}</div>
+      </div>
+      <div class="card" style="margin-bottom:0; text-align:center;">
+        <div class="prod-meta">Net Earnings (95%)</div>
+        <div class="price-lg" style="color:var(--accent);">₵${totalEarned.toFixed(2)}</div>
+      </div>
+    </div>`;
+
+  box.innerHTML = summaryHtml + (orders.length ? orders.map(o => `
     <div class="card">
       <strong>${esc(o.product_title)} (${esc(o.selected_size)}, ${esc(o.selected_color)})</strong>
       <p class="prod-meta">Your 95% Payout: <strong>₵${Number(o.supplier_payout).toFixed(2)}</strong> • Status: ${esc(o.order_status)}</p>
@@ -757,8 +773,9 @@ async function loadSellerOrders() {
         <button type="button" class="chip-btn" onclick="updateOrderStatus('${o.id}', 'Shipped')">Mark Shipped</button>
         <button type="button" class="primary-btn-sm" onclick="updateOrderStatus('${o.id}', 'Delivered')">Mark Delivered</button>
       </div>
-    </div>`).join('') : `<div class="card">No incoming shop orders yet.</div>`;
+    </div>`).join('') : `<div class="card">No incoming shop orders yet.</div>`);
 }
+
 
 async function updateOrderStatus(orderId, status) {
   await db.from('orders').update({ order_status: status }).eq('id', orderId);

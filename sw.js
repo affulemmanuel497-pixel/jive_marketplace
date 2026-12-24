@@ -1,4 +1,4 @@
-const CACHE_NAME = "jive-marketplace-v12";
+const CACHE_NAME = "jive-marketplace-v13";
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
